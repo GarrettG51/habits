@@ -131,7 +131,7 @@ function habitView(h) {
   <section class="block">${heatmap(days, h)}</section>
   <section class="block tiles">${tile(dur(all), 'total focus')}${tile(plural(st.current, 'day'), 'current streak')}${tile(plural(st.best, 'day'), 'best streak')}${tile(`${hit} of 30`, 'days on goal lately')}</section>
   <section class="block">${chart(days)}</section>
-  <section class="block"><h2>History</h2>${log.slice(0, n).map(s => `<div class="log"><span>${dur(s.secs)}<span>${dayName(s.day)}${s.src === 'timer' && s.at ? `, ${new Date(s.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ', added by hand'}</span></span><button data-act="del-session" data-v="${s.id}" aria-label="Delete ${dur(s.secs)} on ${dayName(s.day)}">Delete</button></div>`).join('') || '<p class="note" style="margin-top:6px">Sessions show up here as you log them.</p>'}
+  <section class="block"><h2>History</h2>${log.slice(0, n).map(s => `<div class="log"><span>${dur(s.secs)}<span>${dayName(s.day)}${s.src === 'timer' && s.at ? `, ${new Date(s.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ', added by hand'}</span></span><button data-act="edit-session" data-v="${s.id}" aria-label="Edit ${dur(s.secs)} on ${dayName(s.day)}">Edit</button></div>`).join('') || '<p class="note" style="margin-top:6px">Sessions show up here as you log them.</p>'}
   ${log.length > n && !ui.more ? '<div class="btns"><button class="btn" data-act="more">Show more</button></div>' : ''}</section></div>`;
 }
 function trendsView() {
@@ -149,9 +149,9 @@ function trendsView() {
 function settingsView() {
   const arch = S.habits.filter(h => h.archived), num = (id, l, v, max) => `<div class="f"><label for="${id}">${l}</label><input id="${id}" type="number" inputmode="numeric" min="1" max="${max}" value="${v}"></div>`;
   return `<header class="field"><div class="wrap"><div class="row"><p>Timer, backup and data</p></div><h1>Settings</h1></div></header><div class="wrap">
-  <section class="block"><h2>Timer</h2>${num('set-focus', 'Focus minutes', S.settings.focus, 180)}${num('set-break', 'Break minutes', S.settings.break, 60)}
+  <section class="block"><h2>Timer</h2>${num('set-focus', 'Focus session minutes', S.settings.focus, 180)}${num('set-break', 'Break minutes', S.settings.break, 60)}
   <div class="f"><label for="set-sound">Sound when time is up</label><input id="set-sound" type="checkbox"${S.settings.sound ? ' checked' : ''}></div>
-  <p class="note" style="margin-top:12px">Keep the app open to hear the sound. If you lock the phone, the time still counts and is logged when you come back.</p></section>
+  <p class="note" style="margin-top:12px">Applies to the next session you start. Each habit’s daily goal is separate: tap the habit, then Edit. Keep the app open to hear the sound. If you lock the phone, the time still counts and is logged when you come back.</p></section>
   <section class="block"><h2>Backup</h2><p class="note" style="margin-top:6px">${S.lastBackup ? `Last backup: ${dayName(L.dayKey(S.lastBackup))}.` : 'No backup yet.'} Your data lives only on this device, so save a copy to Files or iCloud Drive now and then.</p>
   <div class="btns"><button class="btn main" data-act="export">Export backup</button><button class="btn" data-act="restore">Restore from backup</button><button class="btn" data-act="undo-restore" id="undo" hidden>Undo last restore</button></div></section>
   ${arch.length ? `<section class="block"><h2>Archived habits</h2>${arch.map(h => `<div class="log"><span>${esc(h.name)}</span><span style="white-space:nowrap"><button data-act="habit" data-v="${h.id}">View</button><button data-act="archive" data-v="${h.id}">Bring back</button></span></div>`).join('')}</section>` : ''}</div>`;
@@ -219,14 +219,15 @@ function renderTimer() {
   if (!h) { drawn = ''; return; }
   const left = t.done ? 0 : t.pausedLeft ?? Math.max(0, t.endsAt - Date.now()), focus = t.phase === 'focus', paused = t.pausedLeft != null;
   if (!mini.hidden) mini.innerHTML = `<span>${esc(h.name)}, ${t.done ? 'finished' : paused ? 'paused' : focus ? 'focus' : 'break'}</span><b>${clock(left)}</b>`;
-  const key = [t.id, t.done, paused, lockFailed, t.level].join();
+  const logged = S.sessions.find(s => s.id === t.id), key = [t.id, t.done, paused, lockFailed, t.level, t.durMs, logged?.secs].join();
   if (key !== drawn) {
     drawn = key;
     const n = S.sessions.filter(s => s.src === 'timer' && s.day === today() && s.habit === h.id).length, d = idx().by[h.id].get(today()) || 0;
     timerEl.style.setProperty('--c', `var(--c${h.color})`);
-    timerEl.innerHTML = `<div><h2>${esc(h.name)}</h2><p class="note">${t.done ? focus ? `${dur(t.durMs / 1000)} logged, ${dur(d)} today` : 'Break is over' : focus ? `Focus session ${n + 1} today` : 'Take a break'}</p></div>
+    timerEl.innerHTML = `<div><h2>${esc(h.name)}</h2><p class="note">${t.done ? focus ? `${logged ? dur(logged.secs) : 'Nothing'} logged, ${dur(d)} today` : 'Break is over' : focus ? `Focus session ${n + 1} today` : 'Take a break'}</p></div>
     <div class="ring"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94"/><circle class="arc" cx="100" cy="100" r="94" pathLength="100" stroke-dasharray="100"/></svg><div><b id="left"></b>${t.done || paused ? `<span class="note">${t.done ? 'Done' : 'Paused'}</span>` : ''}</div></div>
     <p class="note">${t.level ? `You reached level ${t.level}` : t.done || paused ? '' : lockFailed ? 'Your phone may lock by itself. The time still counts.' : 'Screen stays on while this is open'}</p>
+    ${!t.done ? `<button class="link" data-act="length">${dur(t.durMs / 1000)} ${focus ? 'session' : 'break'}, change</button>` : focus && logged ? `<button class="link" data-act="edit-session" data-v="${t.id}">Stopped sooner? Adjust time</button>` : ''}
     <div class="btns">${t.done
       ? focus ? `<button class="btn main" data-act="phase" data-v="break">Take a ${S.settings.break} min break</button><button class="btn" data-act="phase" data-v="focus">Focus again</button><button class="btn" data-act="clear-timer">Done for now</button>`
         : `<button class="btn main" data-act="phase" data-v="focus">Start ${S.settings.focus} min focus</button><button class="btn" data-act="clear-timer">Done for now</button>`
@@ -249,6 +250,7 @@ function habitSheet(h) {
   <label class="stack">Name<input id="h-name" required maxlength="60" autocomplete="off" value="${esc(h?.name || '')}"></label>
   <label class="stack">Daily goal in minutes<input id="h-goal" type="number" inputmode="numeric" min="1" max="1440" required value="${h ? L.goalOn(h, today()) : 25}"></label>
   <div class="quick">${[10, 25, 50, 60, 90].map(m => `<button type="button" data-act="quick" data-for="h-goal" data-v="${m}">${m}</button>`).join('')}</div>
+  <p class="note" style="margin-top:8px">The total you want to reach each day. It doesn’t change the timer, which runs ${S.settings.focus} min at a time. You can change that on the timer screen or in Settings.</p>
   <label class="stack">Color</label><div class="sw">${[...Array(L.COLORS).keys()].map(c => `<label style="--c:var(--c${c})"><input type="radio" name="color" value="${c}" aria-label="${['Blue', 'Orange', 'Teal', 'Yellow', 'Pink', 'Green', 'Violet', 'Red'][c]}"${c === (h ? h.color : free) ? ' checked' : ''}></label>`).join('')}</div>
   <div class="btns"><button class="btn main">${h ? 'Save' : 'Add habit'}</button>${h ? `${h.archived ? '' : `<button type="button" class="btn" data-act="move-up" data-v="${h.id}">Move up in list</button>`}<button type="button" class="btn" data-act="archive" data-v="${h.id}">${h.archived ? 'Bring back' : 'Archive and keep history'}</button><button type="button" class="btn danger" data-act="del-habit" data-v="${h.id}">Delete habit and history</button>` : ''}<button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
   if (!h) $('#h-name').focus();
@@ -259,8 +261,46 @@ function logSheet(h) {
   <label class="stack">Day<input id="l-day" type="date" required max="${today()}" value="${ui.cell && ui.cell <= today() ? ui.cell : today()}"></label>
   <div class="btns"><button class="btn main">Add time</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
 }
+const mins = secs => Math.max(1, Math.floor(secs / 60));
+const minField = (id, label, v, quick, max = 1440) => `<label class="stack">${label}<input id="${id}" type="number" inputmode="numeric" min="1" max="${max}" required value="${v}"></label><div class="quick">${quick.filter(m => m <= max).map(m => `<button type="button" data-act="quick" data-for="${id}" data-v="${m}">${m}</button>`).join('')}</div>`;
+function editSheet(s) {
+  openSheet(`<form id="edit-form" data-id="${s.id}"><h2 tabindex="-1" autofocus>Edit session</h2>${minField('e-min', 'Minutes you really did', mins(s.secs), [5, 10, 15, 20, 25])}
+  <label class="stack">Day<input id="e-day" type="date" required max="${today()}" value="${s.day}"></label>
+  <div class="btns"><button class="btn main">Save</button><button type="button" class="btn danger" data-act="del-session" data-v="${s.id}">Delete session</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
+}
+function stopSheet(secs) {
+  const m = mins(secs);
+  openSheet(`<form id="stop-form" data-id="${S.timer.id}" data-secs="${secs}"><h2 tabindex="-1" autofocus>End this session?</h2><p class="note" style="margin-top:8px">The timer has run for ${dur(secs)}. If you stopped sooner, change the minutes to what you really did.</p>
+  ${minField('s-min', 'Minutes to log', m, [5, 10, 15, 20, 30, 45].filter(x => x < m), m)}
+  <div class="btns"><button class="btn main">Log time and end</button><button type="button" class="btn" data-act="close">Keep going</button><button type="button" class="btn danger" data-act="discard">End without logging</button></div></form>`);
+}
+function lengthSheet() {
+  const t = S.timer, k = t.phase;
+  openSheet(`<form id="length-form" data-id="${t.id}"><h2 tabindex="-1" autofocus>${k === 'focus' ? 'Session' : 'Break'} length</h2>${minField('t-min', 'Minutes', Math.round(t.durMs / 6e4), k === 'focus' ? [15, 25, 45, 50, 60] : [5, 10, 15, 20], MAX[k])}
+  <label class="check"><input id="t-keep" type="checkbox">Use this length from now on</label>
+  <div class="btns"><button class="btn main">Change length</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
+}
+// secs 0 ends without logging. The timer may have finished by itself while the sheet was open, so the log is corrected either way.
+function endTimer(secs) {
+  const t = S.timer; if (!t) return;
+  S.sessions = S.sessions.filter(s => s.id !== t.id); ix = null;
+  if (secs) logTimer(secs);
+  S.timer = null; syncLock(); commit(); if (secs) toast(`${dur(secs)} logged`);
+}
 sheet.addEventListener('submit', e => {
-  e.preventDefault(); const f = e.target, h = habitOf(f.dataset.id);
+  e.preventDefault(); const f = e.target, h = habitOf(f.dataset.id), id = f.dataset.id;
+  if (f.id === 'stop-form') { const m = Math.round(+$('#s-min').value), secs = +f.dataset.secs; closeSheet(); if (S.timer?.id === id) endTimer(m === mins(secs) ? secs : m * 60); return; }
+  if (f.id === 'edit-form') {
+    const s = S.sessions.find(x => x.id === id), m = Math.round(+$('#e-min').value);
+    if (s) { if (m !== mins(s.secs)) s.secs = m * 60; s.day = $('#e-day').value; if (S.timer?.id === id) delete S.timer.level; ui.keep = true; toast('Session updated'); }
+    closeSheet(); commit(); return;
+  }
+  if (f.id === 'length-form') {
+    const t = S.timer, m = Math.round(+$('#t-min').value), keep = $('#t-keep').checked; closeSheet();
+    if (keep) setLength(t?.phase || 'focus', m);
+    if (t?.id === id && !t.done) { const gone = L.elapsedMs(t, Date.now()); t.durMs = Math.max(m * 6e4, Math.min(gone, t.durMs)); if (t.pausedLeft != null) t.pausedLeft = Math.max(1, t.durMs - gone); else t.endsAt = Date.now() + t.durMs - gone; }
+    commit(); tick(); return;
+  }
   if (f.id === 'habit-form') {
     const name = $('#h-name').value.trim(), min = Math.round(+$('#h-goal').value), color = +f.elements.color.value;
     if (!name) { $('#h-name').value = ''; $('#h-name').reportValidity(); return; }
@@ -305,23 +345,33 @@ const acts = {
   'move-up': v => { const i = S.habits.findIndex(h => h.id === v); let j = i - 1; while (j >= 0 && S.habits[j].archived) j--; if (j >= 0) S.habits.splice(j, 0, S.habits.splice(i, 1)[0]); closeSheet(); commit(); toast(j >= 0 ? 'Moved up' : 'Already at the top'); },
   archive: v => { const h = habitOf(v); if (!h.archived && S.timer?.habit === v) { closeSheet(); return toast('End its timer first'); } h.archived = !h.archived; if (sheet.open) closeSheet(); if (h.archived) ui.habit = null; commit(); toast(h.archived ? 'Archived. Find it in Settings.' : 'Back on your list'); },
   'del-habit': v => { const h = habitOf(v), n = S.sessions.filter(s => s.habit === v).length; ask(`Delete ${h.name}?`, `This removes the habit and its ${plural(n, 'session')} for good. Archive keeps them.`, [['Delete', () => { S.habits = S.habits.filter(x => x.id !== v); S.sessions = S.sessions.filter(s => s.habit !== v); if (S.timer?.habit === v) S.timer = null; syncLock(); commit(); }, 'danger'], ['Cancel']]); },
-  'del-session': v => { const i = S.sessions.findIndex(s => s.id === v), s = S.sessions[i]; S.sessions.splice(i, 1); ui.keep = true; commit(); toast('Session deleted', 'Undo', () => { if (habitOf(s.habit)) { S.sessions.push(s); commit(); } }); },
+  'edit-session': v => editSheet(S.sessions.find(s => s.id === v)),
+  length: () => lengthSheet(),
+  discard: () => { closeSheet(); endTimer(0); },
+  'del-session': v => { if (sheet.open) closeSheet(); const i = S.sessions.findIndex(s => s.id === v), s = S.sessions[i]; if (!s) return; drawn = ''; S.sessions.splice(i, 1); ui.keep = true; commit(); toast('Session deleted', 'Undo', () => { if (habitOf(s.habit)) { S.sessions.push(s); commit(); } }); },
   start: v => { const t = S.timer; if (t && !t.done) { ui.timerOpen = true; if (t.habit !== v) toast('End this session first'); return render(); } begin(v, 'focus'); },
   phase: v => begin(S.timer.habit, v),
   pause: () => { const t = S.timer, now = Date.now(); if (t.pausedLeft == null) t.pausedLeft = Math.max(1, t.endsAt - now); else { unlockAudio(); t.endsAt = now + t.pausedLeft; t.pausedLeft = null; } commit(); syncLock(); },
-  stop: () => { const t = S.timer, secs = Math.floor(L.elapsedMs(t, Date.now()) / 1000), end = () => { S.timer = null; syncLock(); commit(); };
-    ask('End this session?', secs < 60 ? 'Less than a minute has passed, so there is nothing to log yet.' : 'You can keep the time you’ve done so far.', [
-      ...(secs < 60 ? [] : [[`Log ${dur(secs)}`, () => { if (S.timer?.id === t.id && !S.timer.done) { logTimer(secs); end(); toast(`${dur(secs)} logged`); } }, 'main']]), ['Keep going'], [secs < 60 ? 'End session' : 'End without logging', () => { if (S.timer?.id === t.id && !S.timer.done) end(); }, 'danger']]); },
+  stop: () => { const secs = Math.floor(L.elapsedMs(S.timer, Date.now()) / 1000);
+    if (secs >= 60) stopSheet(secs); else ask('End this session?', 'Less than a minute has passed, so there is nothing to log yet.', [['Keep going', null, 'main'], ['End session', () => endTimer(0), 'danger']]); },
   'clear-timer': () => { S.timer = null; syncLock(); commit(); },
   'hide-timer': () => { ui.timerOpen = false; render(); }, 'open-timer': () => { ui.timerOpen = true; renderTimer(); },
   export: exportBackup, restore: () => $('#restore-file').click(),
   'undo-restore': async () => { const old = await store.get('before-restore'); if (!old) return; await store.put('before-restore', S); S = old; await save(); syncLock(); go({ tab: 'today', habit: null }); toast('Restore undone'); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.v, b); });
+// Saved on every keystroke: on iPhone, tapping a button doesn't end editing, so 'change' may never fire.
+const MAX = { focus: 180, break: 60 };
+function setLength(k, value) {
+  const n = Math.round(+value); if (!(n >= 1 && n <= MAX[k])) return false;
+  if (S.settings[k] !== n) { S.settings[k] = n; drawn = ''; save(); }
+  return true;
+}
+document.addEventListener('input', e => { if (e.target.id === 'set-focus' || e.target.id === 'set-break') setLength(e.target.id.slice(4), e.target.value); });
 document.addEventListener('change', e => {
   const { id, value, checked } = e.target;
   if (id === 'range') { ui.range = value; ui.cell = null; render(); }
-  if (id === 'set-focus' || id === 'set-break') { const k = id.slice(4), n = Math.round(+value), max = k === 'focus' ? 180 : 60; if (n >= 1 && n <= max) S.settings[k] = n; else toast(`Pick 1 to ${max} minutes`); e.target.value = S.settings[k]; drawn = ''; save(); }
+  if (id === 'set-focus' || id === 'set-break') { if (!setLength(id.slice(4), value)) toast(`Pick 1 to ${MAX[id.slice(4)]} minutes`); e.target.value = S.settings[id.slice(4)]; }
   if (id === 'set-sound') { S.settings.sound = checked; save(); }
 });
 

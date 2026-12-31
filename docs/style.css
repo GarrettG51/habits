@@ -118,5 +118,7 @@ dialog::backdrop{background:#0009}
 .ring circle{fill:none;stroke-width:9;stroke:#302826}.ring .arc{stroke:var(--c);stroke-linecap:round}
 .ring div{position:absolute;inset:0;display:grid;place-content:center}
 .ring b{font-size:clamp(48px,19vw,76px);line-height:1;font-weight:750;font-variant-numeric:tabular-nums}
+#timer .link{min-height:44px;padding:0 10px;color:#f3ecea;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+label.check{display:flex;align-items:center;gap:12px;margin-top:16px;min-height:44px}
 #timer .btns{width:100%;max-width:360px;margin:0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
