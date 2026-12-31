@@ -5,12 +5,12 @@
 <title>Habits</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Habit tracker with a focus timer, heatmaps and trends. Works offline.">
-<meta name="theme-color" content="#c8321f">
+<meta name="theme-color" content="#2a3f2b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Habits">
-<script>try { document.documentElement.dataset.look = localStorage.getItem('habits-look') || 'classic'; } catch { }</script>
+<script>try { document.documentElement.dataset.look = localStorage.getItem('habits-look') || 'sage'; } catch { }</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -21,11 +21,11 @@
 <main id="view"></main>
 <button id="mini" data-act="open-timer" hidden></button>
 <nav id="tabs">
-  <button data-act="tab" data-v="today">Today</button>
-  <button data-act="tab" data-v="tasks">Tasks</button>
-  <button data-act="tab" data-v="projects">Projects</button>
-  <button data-act="tab" data-v="trends">Trends</button>
-  <button data-act="tab" data-v="settings">Settings</button>
+  <button data-act="tab" data-v="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM4 10h16M9 3v4M15 3v4"/></svg>Today</button>
+  <button data-act="tab" data-v="tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>Tasks</button>
+  <button data-act="tab" data-v="projects"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v11H3z"/></svg>Projects</button>
+  <button data-act="tab" data-v="trends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M12 20V4M20 20v-7"/></svg>Trends</button>
+  <button data-act="tab" data-v="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"/></svg>Settings</button>
 </nav>
 <section id="timer" role="dialog" aria-label="Focus timer" hidden></section>
 <dialog id="sheet"></dialog>

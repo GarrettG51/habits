@@ -10,12 +10,12 @@
   const isDay = k => typeof k === 'string' && /^\d{4}-\d\d-\d\d$/.test(k) && dayKey(toDate(k)) === k;
 
   const fresh = () => ({
-    version: 4, habits: [], projects: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
-    settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5, look: 'classic' },
+    version: 5, habits: [], projects: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
+    settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5, look: 'sage' },
   });
 
   // Saves from before check-offs and tasks (version 1) schedules (version 2) or projects (version 3) lack the newer fields.
-  const upgrade = s => ({ ...s, version: 4, projects: s.projects || [], checks: s.checks || [], tasks: (s.tasks || []).map(t => ({ ...t, days: t.days || (t.due ? [toDate(t.due).getDay()] : []) })), taskLog: s.taskLog || [], habits: s.habits.map(h => ({ ...h, kind: h.kind || 'time', plans: h.plans || [{ from: '2000-01-01', rep: 'daily', days: [], every: 2 }] })) });
+  const upgrade = s => ({ ...s, version: 5, settings: { ...s.settings, look: s.version >= 5 ? s.settings.look : 'sage' }, projects: s.projects || [], checks: s.checks || [], tasks: (s.tasks || []).map(t => ({ ...t, days: t.days || (t.due ? [toDate(t.due).getDay()] : []) })), taskLog: s.taskLog || [], habits: s.habits.map(h => ({ ...h, kind: h.kind || 'time', plans: h.plans || [{ from: '2000-01-01', rep: 'daily', days: [], every: 2 }] })) });
 
   // The goal is stored with the day it took effect, so changing it doesn't rewrite history.
   function goalOn(h, day) {
@@ -157,7 +157,7 @@
   function clean(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.habits) || !Array.isArray(raw.sessions))
       throw new Error('This file is not a backup from this app.');
-    if (raw.version > 4) throw new Error('This backup comes from a newer version of the app. Update the app first.');
+    if (raw.version > 5) throw new Error('This backup comes from a newer version of the app. Update the app first.');
     const out = fresh(), ids = new Set(), sids = new Set(), okId = v => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
     for (const h of raw.habits) {
       if (!h || !okId(h.id) || ids.has(h.id) || typeof h.name !== 'string') throw new Error('This backup has a damaged habit in it, so nothing was changed.');
@@ -198,7 +198,8 @@
       if (!lids.has(l.id)) { lids.add(l.id); out.taskLog.push({ id: l.id, task: l.task, day: l.day, due: isDay(l.due) ? l.due : null }); }
     }
     const c = raw.settings || {};
-    out.settings = { focus: num(c.focus, 1, 180, 25), break: num(c.break, 1, 60, 5), sound: c.sound !== false, tone: c.tone === true, toneVol: num(c.toneVol, 0, 1, .5), look: LOOKS.includes(c.look) ? c.look : 'classic' };
+    out.settings = { focus: num(c.focus, 1, 180, 25), break: num(c.break, 1, 60, 5), sound: c.sound !== false, tone: c.tone === true, toneVol: num(c.toneVol, 0, 1, .5), look: LOOKS.includes(c.look) ? c.look : 'sage' };
+    if (!(raw.version >= 5)) out.settings.look = 'sage'; // the calendar layout arrived in version 5 and opens in sage
     out.lastBackup = num(raw.lastBackup, 0, 1e14, null);
     return out;
   }

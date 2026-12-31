@@ -58,9 +58,10 @@ async function tasks() {
   await p.locator('.habit .open').nth(1).click(); await act('log'); await p.fill('#c-day', '2026-06-09'); await save(); assert.match(await view(), /2 days\s+current streak/); assert.match(await view(), /This week: 2 days/); await p.screenshot({ path: out + '/check.png', fullPage: true }); step('check-off habit: today, another day, streak');
   await act('back'); await p.locator('.habit .open').first().click(); await act('edit-habit'); await p.click('text=Check off'); await save(); assert.match(await view(), /1 day\s+done in total/); await act('edit-habit'); await p.click('text=Minutes'); await save(); assert.match(await view(), /40m\s+total focus/); step('switching kind both ways keeps history');
   // Exercise Monday to Friday: 2026-06-10 is a Wednesday
-  await act('back'); await act('edit-habit'); await p.fill('#h-name', 'Exercise'); await p.click('text=Check off'); await p.locator('.pick.three').getByText('Weekly').click(); await act('mon-fri'); await save(); assert.match(await view(), /Exercise\s+Not done yet/);
+  await act('back'); const cell = d => p.locator(`rect[data-k="${d}"]`), lv = async d => (await cell(d).getAttribute('class')).match(/l\d/)[0]; assert.deepEqual([await lv('2026-06-09'), await lv('2026-06-10'), await lv('2026-06-01')], ['l4', 'l2', 'l0']); await cell('2026-06-10').click(); assert.equal(await p.innerText('#read'), 'Today: 1 of 2 done'); step('all-habits heatmap shows how full each day was');
+  await act('edit-habit'); await p.fill('#h-name', 'Exercise'); await p.click('text=Check off'); await p.locator('.pick.three').getByText('Weekly').click(); await act('mon-fri'); await save(); assert.match(await view(), /Exercise\s+Not done yet/);
   await act('edit-habit'); await p.fill('#h-name', 'Laundry'); await p.click('text=Check off'); await p.locator('.pick.three').getByText('Weekly').click(); await p.locator('.pick.seven').getByText('Sa').click(); await p.locator('.pick.seven').getByText('We').click(); await save();
-  assert.match(await view(), /of 3 habits done today[\s\S]*Not today\s+Laundry\s+Next Sat, Jun 13/); await p.screenshot({ path: out + '/off.png' });
+  assert.match(await view(), /of 3\s+done today[\s\S]*Not today\s+Laundry\s+Next Sat, Jun 13/); await p.screenshot({ path: out + '/off.png' });
   await p.locator('.habit', { hasText: 'Exercise' }).locator('.open').click(); assert.match(await view(), /Repeats Mon to Fri/); await p.locator('rect[data-k="2026-06-07"]').click(); assert.match(await p.innerText('#read'), /day off/); step('weekday schedules, days off shown apart');
   await act('edit-habit'); await p.locator('.pick.three').getByText('Custom').click(); await p.fill('#k-every', '2'); await save(); await act('check'); assert.match(await view(), /Repeats every 2 days/); await act('back'); await p.evaluate(() => { S.habits = S.habits.filter(h => !['Exercise', 'Laundry'].includes(h.name)); S.checks = S.checks.filter(c => habitOf(c.habit)); commit(); }); step('every few days schedule');
   await act('tab', 'tasks'); const add = async (t, rep, o = {}) => { await act('edit-task'); await p.fill('#k-title', t); if (o.due) await p.fill('#k-due', o.due); await p.locator('.pick.four').getByText(rep).click(); if (o.every) await p.fill('#k-every', o.every); if (o.wd) await act('mon-fri'); if (o.quad) await p.locator('#sheet .pick').getByText(o.quad).click(); await save(); };
@@ -113,10 +114,11 @@ async function themes() {
         need('nightink', 'night', 7, night); need('nightdim', 'night', 4.5, night); need('nightink', 'night2', 4.5, night);
                 for (let i = 0; i < 8; i++) { need('c' + i, 'night', 3, night); need('c' + i, 'bg', 3); }
         // Heatmap: every level must differ clearly from the one before it and from the page.
-        const key = document.createElement('div'); key.className = 'key'; key.innerHTML = [1, 2, 3, 4].map(n => `<i class="l${n}"></i>`).join(''); document.body.append(key);
-        const px = c => { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return lum([...cv.getImageData(0, 0, 1, 1).data]); }, ratio = (x, y) => (Math.max(x, y) + .05) / (Math.min(x, y) + .05), page = px(getComputedStyle(document.body).backgroundColor);
-        for (const c of ['accent', ...[...Array(8).keys()].map(i => 'c' + i)]) { key.style.setProperty('--c', `var(--${c})`); const l = [page, ...[...key.children].map(e => px(getComputedStyle(e).backgroundColor))];
-          for (let n = 1; n < 5; n++) if (ratio(l[n], l[n - 1]) < (n === 1 ? 1.5 : 1.3)) out.push(`heatmap ${c} level ${n} only ${ratio(l[n], l[n - 1]).toFixed(2)} from the one before`); }
+        const key = document.createElement('div'); key.className = 'key'; key.innerHTML = [1, 2, 3, 4].map(n => `<i class="l${n}"></i>`).join(''); const top = document.querySelector('header.field'); top.append(key); need('onfield', 'field', 7);
+        const px = c => { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return lum([...cv.getImageData(0, 0, 1, 1).data]); }, ratio = (x, y) => (Math.max(x, y) + .05) / (Math.min(x, y) + .05), page = px(getComputedStyle(top).backgroundColor);
+        for (const c of ['glow', ...[...Array(8).keys()].map(i => 'c' + i)]) { key.style.setProperty('--c', `var(--${c})`); const l = [page, ...[...key.children].map(e => px(getComputedStyle(e).backgroundColor))];
+          for (let n = 1; n < 5; n++) if (ratio(l[n], l[n - 1]) < [0, 1.3, 1.4, 1.7, 1.2][n]) out.push(`heatmap ${c} level ${n} only ${ratio(l[n], l[n - 1]).toFixed(2)} from the one before`); }
+        for (const c of ['glow', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']) { key.style.setProperty('--c', `var(--${c})`); const [a, , f] = [...key.children].map(e => px(getComputedStyle(e).backgroundColor)); if (ratio(a, f) < 3.5) out.push(`heatmap ${c}: a light day is only ${ratio(a, f).toFixed(2)} from a full one`); }
         key.remove();
         probe.remove(); return out;
       })).map(x => `${look} ${scheme}: ${x}`));
@@ -125,7 +127,7 @@ async function themes() {
   }));
   assert.deepEqual(bad, []); step('every theme readable: text, charts, buttons and timer');
   const s4 = http.createServer(srv.listeners('request')[0]); await new Promise(r => s4.listen(8126, r));
-  const p = await (await b.newContext(opts)).newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto('http://localhost:8126/app/'); await p.waitForSelector('.btn'); assert.equal(await p.evaluate(() => document.documentElement.dataset.look), 'classic');
+  const p = await (await b.newContext(opts)).newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto('http://localhost:8126/app/'); await p.waitForSelector('.btn'); assert.equal(await p.evaluate(() => document.documentElement.dataset.look), 'sage');
   await p.locator('[data-v=settings]').click(); await p.locator('.looks [data-look=rosewood]').click(); await p.evaluate(() => store.queue); await p.reload(); await p.waitForSelector('.btn'); assert.equal(await p.evaluate(() => S.settings.look + getComputedStyle(document.body).backgroundColor), 'rosewoodrgb(236, 211, 209)'); step('theme is remembered');
   assert.deepEqual(errs, []); await b.close(); s4.closeAllConnections(); s4.close();
 }

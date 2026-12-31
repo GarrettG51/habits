@@ -16,7 +16,7 @@ test('a new goal leaves earlier days alone', () => {
 });
 test('an old save gains the new lists and keeps everything', () => {
   const { plans, ...bare } = habit(), old = { version: 1, habits: [bare], sessions: [s('1', '2026-01-01', 30)], timer: null, lastBackup: 5, settings: { focus: 20, break: 5, sound: true } };
-  const up = L.upgrade(old); equal(up.habits[0].plans[0].rep, 'daily'); eq(L.upgrade({ ...old, tasks: [{ id: 't', due: '2026-01-05', rep: 'weekly' }] }).tasks[0].days, [1]); eq(up.projects, []); eq([up.version, up.checks, up.tasks, up.taskLog, up.habits[0].kind], [4, [], [], [], 'time']); eq([up.sessions, up.settings, up.lastBackup], [old.sessions, old.settings, 5]);
+  const up = L.upgrade(old); equal(up.habits[0].plans[0].rep, 'daily'); eq(L.upgrade({ ...old, tasks: [{ id: 't', due: '2026-01-05', rep: 'weekly' }] }).tasks[0].days, [1]); eq(up.projects, []); eq([up.version, up.checks, up.tasks, up.taskLog, up.habits[0].kind], [5, [], [], [], 'time']); eq([up.sessions, up.settings, up.lastBackup], [old.sessions, { ...old.settings, look: 'sage' }, 5]); equal(L.upgrade({ ...up, settings: { look: 'sand' } }).settings.look, 'sand');
   const c = L.clean(old); eq([c.sessions.length, c.habits[0].name, c.habits[0].kind, c.settings.focus], [1, 'Read', 'time', 20]);
 });
 test('check-offs make streaks, and mix with timed days', () => {
@@ -57,7 +57,7 @@ test('series buckets add up', () => {
   eq(['day', 'week', 'month'].map(u => L.series(d, u, '2026-12-31').length), [30, 12, 12]);
   eq(L.series(d, 'month', '2026-12-31').map(x => x.secs), [30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 660]);
 });
-test('themes in backups', () => { const f = { ...L.fresh(), settings: { look: 'sage' } }; equal(L.clean(f).settings.look, 'sage'); f.settings.look = '"x'; equal(L.clean(f).settings.look, 'classic'); });
+test('themes in backups', () => { const f = { ...L.fresh(), settings: { look: 'lake' } }; equal(L.clean(f).settings.look, 'lake'); f.settings.look = '"x'; equal(L.clean(f).settings.look, 'sage'); });
 test('tone curve starts anywhere and stretches', () => {
   const r = p => p.map(x => Math.round(x * 1000) / 1000); eq(r(L.toneFrom(0, 1500).map(p => p[0])), [0, 210, 360, 420, 660, 720, 960, 1020, 1380, 1500]); eq(r(L.toneFrom(.14, 1500)[0]), [0, 140, 150]);
   eq(r(L.toneFrom(.5, 3000)[1]), [420, 140, 150]); eq(L.toneFrom(1, 1500), [[0, 156.8, 170.2]]);
@@ -67,6 +67,6 @@ test('backup round trip, bad files refused, merge skips duplicates', () => {
   const st = { ...L.fresh(), habits: [{ ...habit(), kind: 'check' }], projects: [{ id: 'p', name: 'Site', color: 3, created: '2026-01-01', done: '2026-01-04' }], sessions: [s('1', '2026-01-01', 30), { ...s('2', '2026-01-02', 40), habit: 'p', note: 'Layout' }], checks: [{ habit: 'a', day: '2026-01-02' }],
     tasks: [{ id: 't', title: 'Call', quad: 'do', due: '2026-01-03', rep: 'custom', days: [6], every: 4, done: null }], taskLog: [{ id: 'l', task: 't', day: '2026-01-02', due: null }] };
   const { timer, ...data } = st; eq(L.clean(JSON.parse(JSON.stringify(data))), st);
-  for (const bad of [null, [], {}, { ...data, version: 5 }, { ...data, projects: [{ id: 'a', name: 'same id as a habit' }] }, { ...data, checks: [{ habit: 'p', day: '2026-01-01' }], projects: [{ id: 'p', name: 'P' }] }, { ...data, checks: [{ habit: 'zz', day: '2026-01-01' }] }, { ...data, taskLog: [{ id: 'l', task: 'zz', day: '2026-01-01' }] }, { ...data, sessions: [{ ...s('1', '2026-01-01', 1), habit: 'zz' }] }, { ...data, habits: [{ id: '"><img>', name: 'x' }] }]) throws(() => L.clean(bad));
+  for (const bad of [null, [], {}, { ...data, version: 6 }, { ...data, projects: [{ id: 'a', name: 'same id as a habit' }] }, { ...data, checks: [{ habit: 'p', day: '2026-01-01' }], projects: [{ id: 'p', name: 'P' }] }, { ...data, checks: [{ habit: 'zz', day: '2026-01-01' }] }, { ...data, taskLog: [{ id: 'l', task: 'zz', day: '2026-01-01' }] }, { ...data, sessions: [{ ...s('1', '2026-01-01', 1), habit: 'zz' }] }, { ...data, habits: [{ id: '"><img>', name: 'x' }] }]) throws(() => L.clean(bad));
   equal(L.merge(st, { ...st, sessions: [s('1', '2026-01-01', 30), s('3', '2026-01-02', 5)] }).sessions.length, 3);
 });
