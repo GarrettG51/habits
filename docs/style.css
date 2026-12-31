@@ -3,10 +3,10 @@
 --line:light-dark(#e6ddda,#38302d);--empty:light-dark(#e9e2df,#302826);--field:light-dark(#c8321f,#8f2416);--press:light-dark(#1f1815,#f3ecea);--onpress:light-dark(#fff,#151211);
 --c0:light-dark(#257de0,#338ced);--c1:light-dark(#f47230,#e76624);--c2:light-dark(#00b894,#00a888);--c3:light-dark(#f2a600,#d28e05);
 --c4:light-dark(#ee7fac,#e24d8b);--c5:light-dark(#008a17,#0aac23);--c6:light-dark(#6a4ce2,#9887ef);--c7:light-dark(#ec4647,#eb6263);
---accent:light-dark(#c8321f,#e0614c);--onfield:#ffeae5;--glyph:#151211;--danger:light-dark(#b3261e,#ff9a90);
+--accent:light-dark(#c8321f,#e0614c);--onfield:#ffeae5;--danger:light-dark(#b3261e,#ff9a90);
 --night:#151211;--night2:#352c29;--night3:#302826;--nightink:#f3ecea;--nightdim:#ab9d98}
 /* Themes to sample. Each keeps its own background in light and dark mode. Habit colors share one muted set, with lighter steps for dark grounds. */
-[data-look]:not([data-look=classic]){color-scheme:light;--accent:var(--field);--press:var(--ink);--onpress:var(--bg);--glyph:light-dark(#fff,#151211);--danger:light-dark(#97231c,#ff9a90);
+[data-look]:not([data-look=classic]){color-scheme:light;--accent:var(--field);--press:var(--ink);--onpress:var(--bg);--danger:light-dark(#97231c,#ff9a90);
 --c0:light-dark(#2f6da8,#5c97d4);--c1:light-dark(#b8541f,#d37a45);--c2:light-dark(#008371,#35a28f);--c3:light-dark(#94690a,#b98a26);
 --c4:light-dark(#ad4a77,#cb6f98);--c5:light-dark(#4d7322,#7ba043);--c6:light-dark(#7350a8,#9c7ad2);--c7:light-dark(#ab3230,#d25a55)}
 [data-look=sand]{--bg:#f0e6d4;--card:#e5d8c1;--ink:#2e2417;--dim:#66573f;--line:#d9caaf;--empty:#dccdb2;--field:#73502f;--onfield:#f5e6cd;--night:#1f1810;--night2:#3d3021;--night3:#33291d;--nightink:#f5ecdc;--nightdim:#b8a88e}
@@ -52,11 +52,11 @@ section.block{padding-top:26px}
 .habit .sub{display:flex;justify-content:space-between;gap:10px;color:var(--dim);font-size:15px;margin-top:2px}
 .meter{height:10px;border-radius:5px;background:var(--empty);margin-top:9px;overflow:hidden}
 .meter i{display:block;height:100%;border-radius:5px;background:var(--c)}
-.play{width:60px;height:60px;border-radius:50%;background:var(--c);display:grid;place-items:center}
-.play svg{width:24px;height:24px;fill:var(--glyph);margin-left:3px}
+.play{width:60px;height:60px;border-radius:50%;background:var(--press);display:grid;place-items:center}
+.play svg{width:24px;height:24px;fill:var(--onpress);margin-left:3px}
 .play.on svg{margin:0}
-.tick{width:60px;height:60px;border-radius:50%;border:4px solid var(--c);display:grid;place-items:center}
-.tick.on{background:var(--c)}.tick svg{width:28px;height:28px;fill:none;stroke:var(--glyph);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}.tick.on svg{visibility:visible}
+.tick{width:60px;height:60px;border-radius:50%;border:3px solid var(--press);display:grid;place-items:center}
+.tick.on{background:var(--press)}.tick svg{width:28px;height:28px;fill:none;stroke:var(--onpress);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}.tick.on svg{visibility:visible}
 /* projects */
 .cal{display:block}.cal rect{rx:3.5}
 .project{border-bottom:1px solid var(--line);padding:16px 0}
