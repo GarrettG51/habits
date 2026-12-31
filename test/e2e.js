@@ -1,4 +1,4 @@
-// Drives the app in a phone-sized browser. Run: node test/e2e.js (needs playwright). Add "flow", "tones" or "looks" to run one part.
+// Drives the app in a phone-sized browser. Run: node test/e2e.js (needs playwright). Add "flow", "tasks", "tones" or "looks" to run one part.
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '../docs'), out = path.join(__dirname, '../shots'); fs.mkdirSync(out, { recursive: true });
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
@@ -32,7 +32,7 @@ async function flow() {
   await c.setOffline(true); srv.closeAllConnections(); await new Promise(r => srv.close(r));
   const p2 = await c.newPage(); p2.on('pageerror', e => errs.push(e.message)); await p2.clock.install({ time: new Date('2026-06-10T13:00:00') }); await p2.goto(url);
   await p2.waitForSelector('#timer:visible'); assert.match(await p2.locator('#timer').innerText(), /25m logged, 36m today/); step('killed app reopened offline logs the full 25m once');
-  await p2.locator('[data-act=clear-timer]').click(); await p2.reload(); assert.match(await p2.locator('.habit').first().innerText(), /36m of 30m[\s\S]*Goal met/); step('data survives reload offline');
+  await p2.locator("[data-act=clear-timer]").click(); await p2.evaluate(() => store.queue); await p2.reload(); assert.match(await p2.locator('.habit').first().innerText(), /36m of 30m[\s\S]*Goal met/); step('data survives reload offline');
   await p2.locator('[data-act=habit]').first().click(); await p2.locator('[data-act=log]').click(); await p2.fill('#l-min', '40'); await p2.fill('#l-day', '2026-06-09'); await p2.click('#log-form .main');
   assert.match(await p2.locator('.tiles').innerText(), /2 days\s+current streak/); step('manual time builds a 2 day streak');
   await p2.locator('rect[data-k="2026-06-09"]').click(); assert.match(await p2.locator('#read').innerText(), /40m, goal 30m/); step('heatmap day tap');
@@ -44,6 +44,29 @@ async function flow() {
   await p2.setInputFiles('#restore-file', f); await p2.locator('#sheet', { hasText: 'Restore this backup' }).waitFor(); await p2.locator('#sheet .main').click(); await p2.waitForFunction(() => document.querySelectorAll('.habit').length === 12); assert.match(await p2.locator('.habit').first().innerText(), /36m of 30m/); step('restore brings the deleted habit and its time back');
   await p2.locator('[data-v=settings]').click(); await p2.locator('#undo').click(); await p2.waitForFunction(() => document.querySelectorAll('.habit').length === 11); step('restore can be undone');
   assert.deepEqual(errs, []); await b.close();
+}
+async function tasks() {
+  const b = await chromium.launch(), c = await b.newContext(opts), p = await c.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message)); p.setDefaultTimeout(8000);
+  const act = (a, v) => p.locator(`[data-act="${a}"]${v ? `[data-v="${v}"]` : ''}:visible`).first().click(), view = () => p.innerText('#view'), save = () => p.locator('#sheet .main').click();
+  const s2 = http.createServer(srv.listeners('request')[0]); await new Promise(r => s2.listen(8124, r));
+  await p.clock.install({ time: new Date('2026-06-10T10:00:00') }); await p.goto('http://localhost:8124/app/'); await p.waitForSelector('.habit, .btn');
+  // Put a save from the version before check-offs and tasks on the phone, then open the app.
+  await p.evaluate(() => store.put('state', { version: 1, habits: [{ id: 'old', name: 'Read', color: 0, goals: [{ from: '2000-01-01', min: 30 }], archived: false }], sessions: [{ id: 's', habit: 'old', day: '2026-06-09', secs: 2400, at: null, src: 'manual' }], timer: null, lastBackup: null, settings: { focus: 20, break: 5, sound: true } }));
+  await p.reload(); await p.waitForSelector('.habit'); await act('habit'); assert.match(await view(), /40m\s+total focus/); await act('back'); step('save from the previous version opens with its history');
+  await act('edit-habit'); await p.fill('#h-name', 'Vitamins'); await p.fill('#h-goal', ''); await p.click('text=Check off'); assert.equal(await p.isVisible('#h-goal'), false); await save();
+  await act('check'); assert.match(await view(), /Done today/); await act('check'); assert.match(await view(), /Not done yet/); await act('check');
+  await p.locator('.habit .open').nth(1).click(); await act('log'); await p.fill('#c-day', '2026-06-09'); await save(); assert.match(await view(), /2 days\s+current streak/); assert.match(await view(), /This week: 2 days/); await p.screenshot({ path: out + '/check.png', fullPage: true }); step('check-off habit: today, another day, streak');
+  await act('back'); await p.locator('.habit .open').first().click(); await act('edit-habit'); await p.click('text=Check off'); await save(); assert.match(await view(), /1 day\s+done in total/); await act('edit-habit'); await p.click('text=Minutes'); await save(); assert.match(await view(), /40m\s+total focus/); step('switching kind both ways keeps history');
+  await act('tab', 'tasks'); const add = async (t, rep, o = {}) => { await act('edit-task'); await p.fill('#k-title', t); if (o.due) await p.fill('#k-due', o.due); await p.locator('.pick.four').getByText(rep).click(); if (o.every) await p.fill('#k-every', o.every); if (o.quad) await p.locator('#sheet .pick').getByText(o.quad).click(); await save(); };
+  await add('<i>Bill</i>', 'Never', { due: '2026-06-08', quad: 'Do first' }); await add('Plants', 'Custom', { every: '3' }); await add('Review', 'Weekly', { due: '2026-06-10' }); await add('Someday', 'Never');
+  assert.match(await view(), /3 tasks due[\s\S]*<i>Bill<\/i>\s+Overdue from Mon, Jun 8, do first[\s\S]*No date\s+Someday/); step('tasks added, titles escaped');
+  const tick = n => p.locator('.task', { hasText: n }).locator('[data-act=task-done]').click(), due = n => p.evaluate(n => S.tasks.find(t => t.title === n).due, n);
+  await tick('Plants'); assert.equal(await due('Plants'), '2026-06-13'); await tick('Review'); assert.equal(await due('Review'), '2026-06-17'); await p.locator('#toast button').click(); assert.equal(await due('Review'), '2026-06-10'); await tick('Someday'); assert.match(await view(), /Done[\s\S]*Someday/); step('repeats move on, undo works');
+  await act('task-undo'); assert.match(await view(), /No date\s+Someday/); await act('task-view', 'grid'); assert.match(await p.innerText('.quad.q-do'), /Bill/); assert.doesNotMatch(await view(), /Plants/); assert.match(await view(), /Not sorted yet[\s\S]*Someday/); step('grid sorts open tasks');
+  await act('tab', 'today'); assert.match(await view(), /Tasks due[\s\S]*Bill/); await p.clock.fastForward(3 * 864e5); await p.clock.runFor(500); assert.match(await view(), /Tasks due[\s\S]*Plants/); step('repeating task comes back on its day, app left open'); await p.evaluate(() => store.queue);
+  await p.reload(); await p.waitForSelector('.habit'); await act('tab', 'settings'); const [dl] = await Promise.all([p.waitForEvent('download'), act('export')]), f = out + '/backup2.json'; await dl.saveAs(f);
+  await p.evaluate(async () => { S = L.fresh(); await save(); }); await p.setInputFiles('#restore-file', f); await p.locator('#sheet', { hasText: '2 habits, 1 session, 2 check-offs and 4 tasks' }).waitFor(); await save(); await p.waitForSelector('.habit'); assert.match(await view(), /Tasks due[\s\S]*Bill/); step('backup and restore carry check-offs and tasks');
+  assert.deepEqual(errs, []); await b.close(); s2.closeAllConnections(); s2.close();
 }
 async function tones() {
   const b = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] }), p = await (await b.newContext(opts)).newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -67,9 +90,9 @@ async function looks() {
   await Promise.all([['light', 390], ['dark', 360]].map(async ([scheme, w]) => {
     const q = await (await b.newContext({ ...opts, viewport: { width: w, height: 844 }, colorScheme: scheme })).newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto('file://' + path.join(__dirname, '../preview/index.html')); await q.waitForSelector('.habit');
     const shot = async n => { assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'overflow ' + n); await q.screenshot({ path: `${out}/${scheme}-${n}.png`, fullPage: n !== 'today' && n !== 'edit' }); };
-    await shot('today'); await q.locator('[data-act=habit]').first().click(); await shot('habit'); await q.locator('[data-act=edit-habit]').click(); await shot('edit'); await q.locator('[data-act=close]').click(); await q.locator('[data-v=trends]').click(); await shot('trends'); await q.locator('[data-v=settings]').click(); await shot('settings');
+    await shot('today'); await q.locator('[data-act=habit]').first().click(); await shot('habit'); await q.locator('[data-act=edit-habit]').click(); await shot('edit'); await q.locator('[data-act=close]').click(); await q.locator('[data-v=trends]').click(); await shot('trends'); await q.locator('[data-v=tasks]').click(); await shot('tasks'); await q.locator('[data-act=edit-task]').first().click(); await shot('task-form'); await q.locator('[data-act=close]').click(); await q.locator('[data-v=grid]').click(); await shot('grid'); await q.locator('[data-v=settings]').click(); await shot('settings');
   }));
   assert.deepEqual(errs, []); step('no script errors, no sideways overflow'); await b.close();
 }
 const only = process.argv[2];
-Promise.all(Object.entries({ flow, tones, looks }).map(([k, f]) => (!only || only === k) && f())).catch(e => { console.error(e); process.exit(1); });
+Promise.all(Object.entries({ flow, tasks, tones, looks }).map(([k, f]) => (!only || only === k) && f())).catch(e => { console.error(e); process.exit(1); });

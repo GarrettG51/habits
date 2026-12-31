@@ -7,6 +7,13 @@ function PREVIEW() {
     for (let n = 420 - i * 50; n >= 0; n--) if (rnd() < p + .15 * Math.sin(n / 25 + i) && (n || i % 2 === 0))
       S.sessions.push({ id: `s${i}-${n}`, habit: 'h' + i, day: L.addDays(t, -n), secs: Math.max(5, Math.round(min * (.4 + rnd() * 1.3) * (n < 90 ? 1.2 : 1) / 5) * 5) * 60, at: +L.toDate(L.addDays(t, -n)) + Math.round(rnd() * 480 - 180) * 6e4, src: 'timer' });
   });
+  ['Take vitamins', 'No phone in bed'].forEach((name, i) => {
+    S.habits.push({ id: 'c' + i, name, color: 5 + i * 2, kind: 'check', goals: [{ from: '2000-01-01', min: 25 }], archived: false });
+    for (let n = 200; n >= i; n--) if (rnd() < .82 - i * .3) S.checks.push({ habit: 'c' + i, day: L.addDays(t, -n) });
+  });
+  [['Renew passport', 'do', 0, 'none', 3], ['Water the plants', 'quick', 0, 'custom', 3], ['Plan spring trip', 'plan', null, 'none', 3], ['Weekly review', 'plan', 2, 'weekly', 3], ['Pay electricity bill', 'do', -1, 'none', 3], ['Sort old photos', 'drop', null, 'none', 3], ['Return library books', null, 1, 'none', 3], ['Call the dentist', null, null, 'none', 3]].forEach(([title, quad, d, rep, every], i) =>
+    S.tasks.push({ id: 't' + i, title, quad, due: d == null ? null : L.addDays(t, d), rep, every, done: null }));
+  S.taskLog.push({ id: 'l1', task: 't1', day: L.addDays(t, -3), due: L.addDays(t, -3) });
   return S;
 }
 let h = r('index.html')

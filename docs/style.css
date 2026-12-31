@@ -44,6 +44,27 @@ section.block{padding-top:26px}
 .play{width:60px;height:60px;border-radius:50%;background:var(--c);display:grid;place-items:center}
 .play svg{width:24px;height:24px;fill:#151211;margin-left:3px}
 .play.on svg{margin:0}
+.tick{width:60px;height:60px;border-radius:50%;border:4px solid var(--c);display:grid;place-items:center}
+.tick.on{background:var(--c)}.tick svg{width:28px;height:28px;fill:none;stroke:#151211;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}.tick.on svg{visibility:visible}
+/* tasks */
+.task{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;border-bottom:1px solid var(--line);min-height:62px;--c:var(--ink)}
+.task .tick{width:44px;height:44px;border:0}.task .tick i{width:28px;height:28px;border-radius:50%;border:2.5px solid currentColor;display:grid;place-items:center}
+.task .tick.on{background:none}.task .tick.on i{background:var(--ink)}.task .tick svg{width:15px;height:15px;stroke:var(--bg)}
+.task .t{text-align:left;padding:9px 0 9px 8px;overflow-wrap:anywhere;line-height:1.3;font-weight:600;min-height:44px}
+.task .t span{display:block;color:var(--dim);font-size:15px;font-weight:400}
+.task.done .t{color:var(--dim);text-decoration:line-through;font-weight:400}.task.done .t span{display:inline-block}
+.grid4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.quad{background:var(--card);border-radius:16px;padding:12px 10px 6px;min-height:190px}
+.quad.q-do{background:var(--field);color:#fff}
+.quad .top{display:flex;justify-content:space-between;align-items:flex-start;width:100%;text-align:left;font-weight:750;font-size:17px;line-height:1.2;min-height:44px}
+.quad .top small{display:block;font-size:13px;font-weight:400;margin-top:2px}.quad .top b{font-size:24px;line-height:1;font-weight:500}
+.quad .task{border:0;grid-template-columns:36px minmax(0,1fr);min-height:44px;font-size:15px}.quad .task .tick{width:36px}.quad .task .tick i{width:22px;height:22px}.quad .task .t{padding:5px 0 5px 2px}.quad .task .t span{font-size:13px}.quad.q-do .t span{color:#ffe3dc}
+.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}.pick.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pick input{position:absolute;opacity:0;pointer-events:none}
+.pick label{position:relative;display:flex;flex-direction:column;justify-content:center;min-height:48px;padding:6px 8px;border-radius:12px;background:var(--card);font-weight:600;text-align:center;line-height:1.2;font-size:15px}
+.pick label small{font-size:13px;font-weight:400;color:var(--dim)}.pick label.all{grid-column:1/-1}
+.pick label:has(:checked){background:var(--press);color:var(--onpress)}.pick label:has(:checked) small{color:inherit}
+.pick label:has(:focus-visible){outline:3px solid var(--c0);outline-offset:2px}
 /* heatmap */
 .heat{display:grid;grid-template-columns:30px minmax(0,1fr)}
 .heat .days{font-size:11px;color:var(--dim);position:relative}

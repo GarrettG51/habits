@@ -10,9 +10,12 @@
   const isDay = k => typeof k === 'string' && /^\d{4}-\d\d-\d\d$/.test(k) && dayKey(toDate(k)) === k;
 
   const fresh = () => ({
-    version: 1, habits: [], sessions: [], timer: null, lastBackup: null,
+    version: 2, habits: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
     settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5 },
   });
+
+  // Saves from before check-offs and tasks (version 1) lack the newer lists.
+  const upgrade = s => ({ ...s, version: 2, checks: s.checks || [], tasks: s.tasks || [], taskLog: s.taskLog || [], habits: s.habits.map(h => ({ ...h, kind: h.kind || 'time' })) });
 
   // The goal is stored with the day it took effect, so changing it doesn't rewrite history.
   function goalOn(h, day) {
@@ -26,25 +29,29 @@
     h.goals.push({ from: today, min });
   }
 
-  // { all: Map(day -> secs), by: { habitId: Map(day -> secs) } }
+  // all: day -> secs, by: habit -> (day -> secs), done: habit -> checked days, checks: day -> number of check-offs
   function index(state) {
-    const all = new Map(), by = {};
-    for (const h of state.habits) by[h.id] = new Map();
+    const all = new Map(), by = {}, done = {}, checks = new Map();
+    for (const h of state.habits) { by[h.id] = new Map(); done[h.id] = new Set(); }
+    for (const c of state.checks || []) { done[c.habit]?.add(c.day); checks.set(c.day, (checks.get(c.day) || 0) + 1); }
     for (const s of state.sessions) {
       all.set(s.day, (all.get(s.day) || 0) + s.secs);
       const m = by[s.habit]; if (m) m.set(s.day, (m.get(s.day) || 0) + s.secs);
     }
-    return { all, by };
+    return { all, by, done, checks };
   }
 
-  const met = (h, days, k) => (days.get(k) || 0) >= goalOn(h, k) * 60;
+  // A day counts if it was checked off or its minutes were reached, so switching a habit's kind keeps its history.
+  const NONE = new Set();
+  const met = (h, days, k, done = NONE) => done.has(k) || (days.get(k) || 0) >= goalOn(h, k) * 60;
+  const metDays = (h, days, done = NONE) => new Map([...new Set([...days.keys(), ...done])].filter(k => met(h, days, k, done)).map(k => [k, 1]));
 
-  function streaks(h, days, today) {
-    let current = 0, k = met(h, days, today) ? today : addDays(today, -1);
-    while (met(h, days, k)) { current++; k = addDays(k, -1); }
+  function streaks(h, days, today, done) {
+    const ok = metDays(h, days, done);
+    let current = 0, k = ok.has(today) ? today : addDays(today, -1);
+    while (ok.has(k)) { current++; k = addDays(k, -1); }
     let best = 0, run = 0, prev = null;
-    for (const d of [...days.keys()].sort()) {
-      if (!met(h, days, d)) continue;
+    for (const d of [...ok.keys()].sort()) {
       run = prev && addDays(prev, 1) === d ? run + 1 : 1;
       prev = d; best = Math.max(best, run);
     }
@@ -76,6 +83,24 @@
     return { level: l, xp, into: xp - levelFloor(l), need: levelFloor(l + 1) - levelFloor(l) };
   }
 
+  // rep: none, daily, weekly (both keep their calendar rhythm) or custom (every N days, counted from when it was done).
+  function nextDue(t, today) {
+    if (t.rep === 'custom') return addDays(today, t.every);
+    const n = t.rep === 'weekly' ? 7 : 1; let d = addDays(t.due || today, n);
+    while (d <= today) d = addDays(d, n);
+    return d;
+  }
+  function completeTask(state, id, today, logId) {
+    const t = state.tasks.find(x => x.id === id); if (!t || t.done) return;
+    state.taskLog.push({ id: logId, task: id, day: today, due: t.due });
+    if (t.rep === 'none') t.done = today; else t.due = nextDue(t, today);
+  }
+  function undoTask(state, logId) {
+    const i = state.taskLog.findIndex(x => x.id === logId); if (i < 0) return;
+    const [log] = state.taskLog.splice(i, 1), t = state.tasks.find(x => x.id === log.task);
+    if (t && !state.taskLog.slice(i).some(x => x.task === t.id)) { t.due = log.due; t.done = null; }
+  }
+
   const elapsedMs = (t, now) => t.durMs - (t.pausedLeft != null ? t.pausedLeft : Math.max(0, t.endsAt - now));
 
   // Focus tone: [minute, left Hz, right Hz] over a 25 minute session, straight lines in between.
@@ -103,7 +128,7 @@
   function clean(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.habits) || !Array.isArray(raw.sessions))
       throw new Error('This file is not a backup from this app.');
-    if (raw.version > 1) throw new Error('This backup comes from a newer version of the app. Update the app first.');
+    if (raw.version > 2) throw new Error('This backup comes from a newer version of the app. Update the app first.');
     const out = fresh(), ids = new Set(), sids = new Set(), okId = v => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
     for (const h of raw.habits) {
       if (!h || !okId(h.id) || ids.has(h.id) || typeof h.name !== 'string') throw new Error('This backup has a damaged habit in it, so nothing was changed.');
@@ -111,7 +136,7 @@
         .map(g => ({ from: g.from, min: g.min })).sort((a, b) => a.from < b.from ? -1 : 1);
       ids.add(h.id);
       out.habits.push({ id: h.id, name: h.name.slice(0, 60), color: Number.isInteger(h.color) ? num(h.color, 0, COLORS - 1, 0) : 0,
-        goals: goals.length ? goals : [{ from: '2000-01-01', min: 30 }], archived: !!h.archived });
+        kind: h.kind === 'check' ? 'check' : 'time', goals: goals.length ? goals : [{ from: '2000-01-01', min: 30 }], archived: !!h.archived });
     }
     for (const s of raw.sessions) {
       if (!s || !okId(s.id) || !ids.has(s.habit) || !isDay(s.day) || !num(s.secs, 1, 86400, 0)) throw new Error('This backup has a damaged session in it, so nothing was changed.');
@@ -119,16 +144,34 @@
       sids.add(s.id);
       out.sessions.push({ id: s.id, habit: s.habit, day: s.day, secs: Math.round(s.secs), at: num(s.at, 0, 1e14, null), src: s.src === 'timer' ? 'timer' : 'manual' });
     }
+    const seen = new Set(), tids = new Set(), lids = new Set(), list = v => Array.isArray(v) ? v : [];
+    for (const k of list(raw.checks)) {
+      if (!k || !ids.has(k.habit) || !isDay(k.day)) throw new Error('This backup has a damaged check-off in it, so nothing was changed.');
+      if (!seen.has(k.habit + k.day)) { seen.add(k.habit + k.day); out.checks.push({ habit: k.habit, day: k.day }); }
+    }
+    for (const t of list(raw.tasks)) {
+      if (!t || !okId(t.id) || tids.has(t.id) || typeof t.title !== 'string') throw new Error('This backup has a damaged task in it, so nothing was changed.');
+      const rep = ['daily', 'weekly', 'custom'].includes(t.rep) ? t.rep : 'none', day = v => isDay(v) ? v : null;
+      tids.add(t.id);
+      out.tasks.push({ id: t.id, title: t.title.slice(0, 200), quad: ['do', 'plan', 'quick', 'drop'].includes(t.quad) ? t.quad : null, due: day(t.due), rep, every: Math.round(num(t.every, 1, 365, 3)), done: rep === 'none' ? day(t.done) : null });
+    }
+    for (const l of list(raw.taskLog)) {
+      if (!l || !okId(l.id) || !tids.has(l.task) || !isDay(l.day)) throw new Error('This backup has a damaged task in it, so nothing was changed.');
+      if (!lids.has(l.id)) { lids.add(l.id); out.taskLog.push({ id: l.id, task: l.task, day: l.day, due: isDay(l.due) ? l.due : null }); }
+    }
     const c = raw.settings || {};
     out.settings = { focus: num(c.focus, 1, 180, 25), break: num(c.break, 1, 60, 5), sound: c.sound !== false, tone: c.tone === true, toneVol: num(c.toneVol, 0, 1, .5) };
     out.lastBackup = num(raw.lastBackup, 0, 1e14, null);
     return out;
   }
   function merge(cur, inc) {
-    const h = new Set(cur.habits.map(x => x.id)), s = new Set(cur.sessions.map(x => x.id));
-    return { ...cur, habits: [...cur.habits, ...inc.habits.filter(x => !h.has(x.id))], sessions: [...cur.sessions, ...inc.sessions.filter(x => !s.has(x.id))] };
+    const out = { ...cur }, key = x => x.id || x.habit + x.day, own = new Set(cur.tasks.map(t => t.id));
+    for (const k of ['habits', 'sessions', 'checks', 'tasks']) { const have = new Set(cur[k].map(key)); out[k] = [...cur[k], ...inc[k].filter(x => !have.has(key(x)))]; }
+    // A task kept from this phone keeps its own log too, so its next date and its history agree.
+    out.taskLog = [...cur.taskLog, ...inc.taskLog.filter(l => !own.has(l.task))];
+    return out;
   }
 
-  const api = { COLORS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, index, met, streaks, heatLevel, series, level, toneFrom, elapsedMs, clean, merge };
+  const api = { COLORS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, upgrade, index, met, metDays, nextDue, completeTask, undoTask, streaks, heatLevel, series, level, toneFrom, elapsedMs, clean, merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);
