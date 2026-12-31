@@ -13,6 +13,10 @@ function PREVIEW() {
   });
   [['Renew passport', 'do', 0, 'none', 3], ['Water the plants', 'quick', 0, 'custom', 3], ['Plan spring trip', 'plan', null, 'none', 3], ['Weekly review', 'plan', 2, 'weekly', 3], ['Pay electricity bill', 'do', -1, 'none', 3], ['Sort old photos', 'drop', null, 'none', 3], ['Return library books', null, 1, 'none', 3], ['Call the dentist', null, null, 'none', 3]].forEach(([title, quad, d, rep, every], i) =>
     S.tasks.push({ id: 't' + i, title, quad, due: d == null ? null : L.addDays(t, d), rep, every, done: null }));
+  [['Website redesign', 0, .5, null], ['Garden shed', 5, .35, null], ['Photo book', 4, .3, 40]].forEach(([name, color, p, end], i) => {
+    S.projects.push({ id: 'p' + i, name, color, created: L.addDays(t, -150), done: end ? L.addDays(t, -end) : null });
+    for (let n = 150 - i * 20; n >= (end || i); n--) if (rnd() < p) S.sessions.push({ id: `p${i}-${n}`, habit: 'p' + i, day: L.addDays(t, -n), secs: Math.round(1200 + rnd() * 8000), at: +L.toDate(L.addDays(t, -n)) + 36e5, src: 'timer', ...(n % 3 === 0 && { note: ['First layout', 'Fixed the menu', 'Sorted photos'][n / 3 % 3] }) });
+  });
   S.taskLog.push({ id: 'l1', task: 't1', day: L.addDays(t, -3), due: L.addDays(t, -3) });
   return S;
 }

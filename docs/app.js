@@ -36,7 +36,7 @@ const store = {
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('habits-app') : null;
 
 let S = L.fresh(), ix = null;
-let ui = { tab: 'today', habit: null, unit: 'week', range: 'last', bar: null, cell: null, timerOpen: false, tasks: 'list' };
+let ui = { tab: 'today', habit: null, unit: 'week', project: null, range: 'last', bar: null, cell: null, timerOpen: false, tasks: 'list' };
 const idx = () => ix || (ix = L.index(S));
 function save() { ix = null; return store.put('state', S).then(() => channel?.postMessage('changed')); }
 function commit() { const p = save(); render(); return p; }
@@ -44,12 +44,13 @@ if (channel) channel.onmessage = async () => { const s = await store.get('state'
 
 /* ---------- words ---------- */
 const dur = secs => { const m = Math.floor(secs / 60), h = Math.floor(m / 60); return h ? (m % 60 ? `${h}h ${m % 60}m` : `${h}h`) : `${m}m`; };
-const clock = ms => { const s = Math.ceil(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const clock = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600); return h && ms > 108e5 || h && tracking(S.timer) ? `${h}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const fmt = (k, o) => L.toDate(k).toLocaleDateString(undefined, o);
 const dayName = k => k === today() ? 'Today' : k === L.addDays(today(), -1) ? 'Yesterday' : fmt(k, { weekday: 'short', month: 'short', day: 'numeric', ...(k.slice(0, 4) !== today().slice(0, 4) && { year: 'numeric' }) });
+const inline = k => dayName(k).replace(/^(Today|Yesterday)/, m => m.toLowerCase()); // inside a sentence
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 const total = days => { let t = 0; for (const v of days.values()) t += v; return t; };
-const habitOf = id => S.habits.find(h => h.id === id);
+const habitOf = id => S.habits.find(h => h.id === id), projectOf = id => S.projects.find(p => p.id === id), itemOf = id => habitOf(id) || projectOf(id);
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v19a1 1 0 0 0 1.5.86l16-9.5a1 1 0 0 0 0-1.72l-16-9.5A1 1 0 0 0 5 2.5z"/></svg>';
 const TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5.5 5.5L20 6.5"/></svg>';
 const isCheck = h => h.kind === 'check';
@@ -69,14 +70,15 @@ function toast(msg, label, fn) {
 
 /* ---------- pictures ---------- */
 // Across habits, a check-off shades a day like 15 minutes would.
-const allLevel = k => { const m = (idx().all.get(k) || 0) / 60 + (idx().checks.get(k) || 0) * 15; return !m ? 0 : m < 30 ? 1 : m < 60 ? 2 : m < 120 ? 3 : 4; };
-function heroGraph() {
+const minLevel = secs => { const m = secs / 60; return !m ? 0 : m < 30 ? 1 : m < 60 ? 2 : m < 120 ? 3 : 4; };
+const allLevel = k => minLevel((idx().all.get(k) || 0) + (idx().checks.get(k) || 0) * 900);
+function heroGraph(level = allLevel, label = 'Activity') {
   const W = 22, t = today(), start = L.addDays(L.weekStart(t), -7 * (W - 1)); let r = '';
   for (let k = start, i = 0; k <= t; k = L.addDays(k, 1), i++)
-    r += `<rect class="l${allLevel(k)}" x="${Math.floor(i / 7) * 16}" y="${i % 7 * 16}" width="13" height="13" rx="3.5"/>`;
-  return `<svg class="herograph" viewBox="0 0 ${W * 16 - 3} 109" role="img" aria-label="Activity on each day of the last ${W} weeks">${r}</svg>`;
+    r += `<rect class="l${level(k)}" x="${Math.floor(i / 7) * 16}" y="${i % 7 * 16}" width="13" height="13" rx="3.5"/>`;
+  return `<svg class="herograph" viewBox="0 0 ${W * 16 - 3} 109" role="img" aria-label="${esc(label)} on each day of the last ${W} weeks">${r}</svg>`;
 }
-function heatmap(days, h) {
+function heatmap(days, h, project) { // h: a habit, project: a project, neither: everything
   const t = today(), y = ui.range, last = y === 'last';
   const from = last ? L.addDays(L.weekStart(t), -52 * 7) : `${y}-01-01`, to = last ? t : `${y}-12-31`, start = L.weekStart(from);
   let r = '', months = '', prev = '', col = 0, i = 0, lastX = -99;
@@ -88,17 +90,17 @@ function heatmap(days, h) {
       if (col * 15 - lastX > 28) { months += `<text x="${col * 15}" y="11">${fmt(k, { month: 'short' })}</text>`; lastX = col * 15; }
     }
     const s = days.get(k) || 0, off = h && !s && L.isOff(h, track(h), k);
-    r += `<rect data-act="cell" data-k="${k}" class="l${!h ? allLevel(k) : isCheck(h) ? s * 3 : Math.max(L.heatLevel(s, L.goalOn(h, k)), idx().done[h.id].has(k) ? 3 : 0)}${off ? ' off' : ''}${ui.cell === k ? ' sel' : ''}" x="${col * 15 + 1}" y="${18 + i % 7 * 15}" width="12" height="12" rx="3"/>`;
+    r += `<rect data-act="cell" data-k="${k}" class="l${project ? minLevel(s) : !h ? allLevel(k) : isCheck(h) ? s * 3 : Math.max(L.heatLevel(s, L.goalOn(h, k)), idx().done[h.id].has(k) ? 3 : 0)}${off ? ' off' : ''}${ui.cell === k ? ' sel' : ''}" x="${col * 15 + 1}" y="${18 + i % 7 * 15}" width="12" height="12" rx="3"/>`;
   }
-  const years = new Set([t.slice(0, 4)]); for (const m of h ? [days] : [days, idx().checks]) for (const k of m.keys()) years.add(k.slice(0, 4));
+  const years = new Set([t.slice(0, 4)]); for (const m of h || project ? [days] : [days, idx().checks]) for (const k of m.keys()) years.add(k.slice(0, 4));
   let inRange = 0, active = 0; for (const [k, v] of days) if (k >= from && k <= to) { inRange += v; active++; }
   const c = ui.cell, s = c && (days.get(c) || 0);
-  const n = c && !h && idx().checks.get(c), read = h && isCheck(h) ? c ? `${dayName(c)}: ${s ? 'done' : L.isOff(h, track(h), c) ? 'day off' : 'not done'}` : `Done on ${plural(active, 'day')}` : c ? `${dayName(c)}: ${!s && n ? '' : s ? dur(s) : 'nothing logged'}${h ? L.isOff(h, track(h), c) ? ', day off' : `, goal ${dur(L.goalOn(h, c) * 60)}` : ''}${n ? `${s ? ', ' : ''}${plural(n, 'check-off')}` : ''}` : `${dur(inRange)} over ${plural(active, 'day')}`;
+  const n = c && !h && !project && idx().checks.get(c), read = h && isCheck(h) ? c ? `${dayName(c)}: ${s ? 'done' : L.isOff(h, track(h), c) ? 'day off' : 'not done'}` : `Done on ${plural(active, 'day')}` : c ? `${dayName(c)}: ${!s && n ? '' : s ? dur(s) : 'nothing logged'}${h ? L.isOff(h, track(h), c) ? ', day off' : `, goal ${dur(L.goalOn(h, c) * 60)}` : ''}${n ? `${s ? ', ' : ''}${plural(n, 'check-off')}` : ''}` : `${dur(inRange)} over ${plural(active, 'day')}`;
   return `<div class="head"><h2>Heatmap</h2><select id="range" aria-label="Heatmap period"><option value="last">Last 12 months</option>${[...years].sort().reverse().map(v => `<option${v === y ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
   <div class="heat"><div class="days">${['Mon', 'Wed', 'Fri'].map((d, n) => `<span style="top:${18 + (n * 2 + 1) * 15}px">${d}</span>`).join('')}</div>
   <div class="scroll" id="heatscroll" tabindex="0" aria-label="Daily heatmap, ${esc(read)}"><svg width="${(col + 1) * 15 + 2}" height="124">${months}${r}</svg></div></div>
   <p class="read" id="read">${read}</p>
-  <div class="key">${h && isCheck(h) ? '<i></i><span>Not done</span><i class="l3"></i><span>Done</span>' : h ? '<i class="l1"></i><i class="l2"></i><span>Under goal</span><i class="l3"></i><span>Goal met</span><i class="l4"></i><span>Double</span>' : '<i class="l1"></i><span>Under 30m</span><i class="l2"></i><span>30m</span><i class="l3"></i><span>1h</span><i class="l4"></i><span>2h or more</span>'}${h && h.plans.some(p => p.rep !== 'daily') ? '<i class="off"></i><span>Day off</span>' : ''}</div>${!h && idx().checks.size ? '<p class="note" style="margin-top:6px">A check-off shades a day like 15 minutes.</p>' : ''}`;
+  <div class="key">${h && isCheck(h) ? '<i></i><span>Not done</span><i class="l3"></i><span>Done</span>' : h ? '<i class="l1"></i><i class="l2"></i><span>Under goal</span><i class="l3"></i><span>Goal met</span><i class="l4"></i><span>Double</span>' : '<i class="l1"></i><span>Under 30m</span><i class="l2"></i><span>30m</span><i class="l3"></i><span>1h</span><i class="l4"></i><span>2h or more</span>'}${h && h.plans.some(p => p.rep !== 'daily') ? '<i class="off"></i><span>Day off</span>' : ''}</div>${!h && !project && idx().checks.size ? '<p class="note" style="margin-top:6px">A check-off shades a day like 15 minutes.</p>' : ''}`;
 }
 const STEPS = [10, 20, 30, 60, 120, 240, 360, 480, 600, 960, 1200, 1800, 2400, 3600, 4800, 6000, 9600, 12000, 24000, 45000];
 const UNIT = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
@@ -151,21 +153,56 @@ function trendsView() {
   const t = today(), all = idx().all, sum = total(all), lv = L.level(sum), w = L.series(all, 'week', t), now = w[11].secs;
   // Compare with the same number of days last week, so a Monday isn't measured against a full week.
   let before = 0; for (let i = 0; i <= L.toDate(t).getDay(); i++) before += all.get(L.addDays(w[10].from, i)) || 0;
-  const diff = now - before, checks = S.habits.filter(h => isCheck(h) && !h.archived).map(h => ({ h, ...L.recent(track(h), t, 30) })).sort((a, b) => b.hit / (b.all || 1) - a.hit / (a.all || 1)), ranked = S.habits.map(h => ({ h, s: total(idx().by[h.id]) })).filter(x => x.s).sort((a, b) => b.s - a.s);
-  return `<header class="field"><div class="wrap"><div class="row"><p>All habits</p></div><h1>${dur(sum)} focused</h1><p>${plural(S.sessions.length, 'session')} over ${plural(all.size, 'day')}</p></div></header>
+  const diff = now - before, checks = S.habits.filter(h => isCheck(h) && !h.archived).map(h => ({ h, ...L.recent(track(h), t, 30) })).sort((a, b) => b.hit / (b.all || 1) - a.hit / (a.all || 1)), ranked = [...S.habits, ...S.projects].map(h => ({ h, s: total(idx().by[h.id]) })).filter(x => x.s).sort((a, b) => b.s - a.s);
+  return `<header class="field"><div class="wrap"><div class="row"><p>Habits and projects</p></div><h1>${dur(sum)} focused</h1><p>${plural(S.sessions.length, 'session')} over ${plural(all.size, 'day')}</p></div></header>
   <div class="wrap" style="--c:var(--field)">
   <section class="block"><div class="level"><div class="n">${lv.level}</div><div><b>Level ${lv.level}</b><div class="meter"><i style="width:${lv.into / lv.need * 100}%"></i></div><span class="note">${dur((lv.need - lv.into) * 60)} of focus to level ${lv.level + 1}</span></div></div></section>
   <section class="block tiles">${tile(dur(now), 'this week')}${tile(`${diff < 0 ? '−' : '+'}${dur(Math.abs(diff))}`, 'vs last week by this day')}${tile(dur(all.size ? sum / all.size : 0), 'average on active days')}${tile(dur(Math.max(0, ...all.values())), 'best day')}</section>
   <section class="block">${chart(all)}</section><section class="block">${heatmap(all)}</section>
-  <section class="block"><h2>Where your time goes</h2>${ranked.map(x => `<button class="rank" data-act="habit" data-v="${x.h.id}" style="--c:var(--c${x.h.color})"><div><span>${esc(x.h.name)}</span><span>${dur(x.s)}</span></div><div class="meter"><i style="width:${x.s / ranked[0].s * 100}%"></i></div></button>`).join('') || '<p class="note" style="margin-top:6px">Finish a session to see this fill in.</p>'}</section>
+  <section class="block"><h2>Where your time goes</h2>${ranked.map(x => `<button class="rank" data-act="${habitOf(x.h.id) ? 'habit' : 'project'}" data-v="${x.h.id}" style="--c:var(--c${x.h.color})"><div><span>${esc(x.h.name)}</span><span>${dur(x.s)}</span></div><div class="meter"><i style="width:${x.s / ranked[0].s * 100}%"></i></div></button>`).join('') || '<p class="note" style="margin-top:6px">Finish a session to see this fill in.</p>'}</section>
   ${checks.length ? `<section class="block"><h2>Check-offs in the last 30 days</h2>${checks.map(x => `<button class="rank" data-act="habit" data-v="${x.h.id}" style="--c:var(--c${x.h.color})"><div><span>${esc(x.h.name)}</span><span>${x.hit} of ${plural(x.all, 'day')}</span></div><div class="meter"><i style="width:${x.hit / (x.all || 1) * 100}%"></i></div></button>`).join('')}</section>` : ''}</div>`;
+}
+/* ---------- projects: time under a project's own id, no daily goal ---------- */
+const lastWorked = id => [...idx().by[id].keys()].sort().pop();
+function projectsView() {
+  const t = today(), week = L.weekStart(t), open = S.projects.filter(p => !p.done), fin = S.projects.filter(p => p.done).sort((a, b) => a.done < b.done ? 1 : -1);
+  const all = new Map(); for (const p of S.projects) for (const [k, v] of idx().by[p.id]) all.set(k, (all.get(k) || 0) + v);
+  let w = 0; for (const [k, v] of all) if (k >= week) w += v;
+  const row = p => { const days = idx().by[p.id], now = days.get(t) || 0, last = lastWorked(p.id), on = S.timer?.habit === p.id;
+    return `<div class="project" style="--c:var(--c${p.color})"><div class="habit"><button class="open" data-act="project" data-v="${p.id}"><div class="name">${esc(p.name)}</div><div class="sub"><span>${last ? `${dur(total(days))} total` : 'No time yet'}</span><span>${now ? `${dur(now)} today` : last ? `Last ${inline(last)}` : ''}</span></div></button><button class="play${on ? ' on' : ''}" data-act="track" data-v="${p.id}" aria-label="${on ? 'Open timer' : 'Track time'} for ${esc(p.name)}">${on ? CLOCK : PLAY}</button></div>
+    <button class="strip heat" data-act="project" data-v="${p.id}" aria-label="Open ${esc(p.name)}">${heroGraph(k => minLevel(days.get(k) || 0), p.name).replace('herograph', 'cal')}</button></div>`; };
+  return `<header class="field"><div class="wrap"><div class="row"><p>Projects</p><button data-act="edit-project">Add project</button></div><h1>${w ? `${dur(w)} this week` : 'Track a project'}</h1><p>${S.projects.length ? `${dur(total(all))} in total, ${open.length} active` : 'See where the hours go'}</p>${heroGraph(k => minLevel(all.get(k) || 0), 'Project time')}</div></header>
+  <div class="wrap">${open.map(row).join('')}${S.projects.length ? '' : '<section class="block"><h2>Add your first project</h2><p class="note" style="margin-top:6px">Start the timer when you work on it and stop when you’re done. Every session goes in its log.</p><div class="btns"><button class="btn main" data-act="edit-project">Add project</button></div></section>'}
+  ${fin.length ? `<section class="block"><h2>Completed</h2>${fin.map(p => `<button class="rank" data-act="project" data-v="${p.id}" style="border-bottom:1px solid var(--line);min-height:62px"><div><span>${esc(p.name)}</span><span>${dur(total(idx().by[p.id]))}</span></div><span class="note">Finished ${inline(p.done)}</span></button>`).join('')}</section>` : ''}</div>`;
+}
+function projectView(p) {
+  const t = today(), days = idx().by[p.id], all = total(days), first = [...days.keys()].sort()[0] || p.created, week = L.weekStart(t); let w = 0, best = 0;
+  for (const [k, v] of days) if (k >= week) w += v;
+  const log = S.sessions.filter(s => s.habit === p.id).sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.at || 0) - (a.at || 0)), n = ui.more ? log.length : 10; for (const s of log) best = Math.max(best, s.secs);
+  const on = S.timer?.habit === p.id;
+  return `<header class="field"><div class="wrap"><div class="row"><button data-act="back">Back</button><button data-act="edit-project" data-v="${p.id}">Edit</button></div><h1>${esc(p.name)}</h1><p>${dur(all)} in total</p><p>${first ? `Started ${inline(first)}` : ''}${p.done ? `${first ? ', ' : ''}finished ${inline(p.done)}` : ''}</p></div></header>
+  <div class="wrap" style="--c:var(--c${p.color})">
+  <div class="btns" style="grid-template-columns:1fr 1fr">${p.done ? `<button class="btn" data-act="log" data-v="${p.id}">Add time</button><button class="btn" data-act="finish-project" data-v="${p.id}">Reopen</button>`
+    : `<button class="btn main" data-act="track" data-v="${p.id}">${on ? 'Open timer' : 'Track time'}</button><button class="btn" data-act="start" data-v="${p.id}">${S.settings.focus} min focus</button><button class="btn" data-act="log" data-v="${p.id}">Add time</button><button class="btn" data-act="finish-project" data-v="${p.id}">Mark complete</button>`}</div>
+  <section class="block">${heatmap(days, null, p)}</section>
+  <section class="block tiles">${p.done ? tile(dur(all), 'total time') : tile(dur(w), 'this week')}${tile(plural(days.size, 'day'), 'worked on')}${tile(dur(days.size ? all / days.size : 0), 'average on those days')}${tile(dur(best), 'longest session')}</section>
+  <section class="block">${chart(days)}</section>
+  <section class="block"><h2>Log</h2>${log.slice(0, n).map(s => `<div class="log"><span style="padding:8px 0">${dur(s.secs)}<span>${dayName(s.day)}${s.src === 'timer' && s.at ? `, ${new Date(s.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ', added by hand'}</span>${s.note ? `<span class="said">${esc(s.note)}</span>` : ''}</span><button data-act="edit-session" data-v="${s.id}" aria-label="Edit ${dur(s.secs)} on ${dayName(s.day)}">Edit</button></div>`).join('') || '<p class="note" style="margin-top:6px">Sessions show up here as you log them.</p>'}
+  ${log.length > n ? `<div class="btns"><button class="btn" data-act="more">Show all ${log.length}</button></div>` : ''}</section></div>`;
+}
+function projectSheet(p) {
+  const used = S.projects.filter(x => !x.done).map(x => x.color), free = [...Array(L.COLORS).keys()].find(c => !used.includes(c)) ?? S.projects.length % L.COLORS;
+  openSheet(`<form id="project-form" data-id="${p?.id || ''}"><h2${p ? ' tabindex="-1" autofocus' : ''}>${p ? 'Edit project' : 'New project'}</h2><label class="stack">Name<input id="p-name" required maxlength="60" autocomplete="off" value="${esc(p?.name || '')}"></label>
+  ${colorPick(p ? p.color : free)}
+  <div class="btns"><button class="btn main">${p ? 'Save' : 'Add project'}</button>${p ? `<button type="button" class="btn danger" data-act="del-project" data-v="${p.id}">Delete project and log</button>` : ''}<button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
+  if (!p) $('#p-name').focus();
 }
 /* ---------- tasks ---------- */
 const QUADS = { do: ['Do first', 'Urgent and important'], plan: ['Plan it', 'Important, not urgent'], quick: ['Do quickly', 'Urgent, not important'], drop: ['Maybe skip', 'Neither one'] };
 const ORDER = { do: 0, plan: 1, quick: 2, drop: 4 };
 const byDue = (a, b) => (a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : (ORDER[a.quad] ?? 3) - (ORDER[b.quad] ?? 3);
 const repName = planName;
-const dueName = k => k === L.addDays(today(), 1) ? 'Tomorrow' : k < today() ? `Overdue from ${dayName(k).replace("Yesterday", "yesterday")}` : dayName(k);
+const dueName = k => k === L.addDays(today(), 1) ? 'Tomorrow' : k < today() ? `Overdue from ${inline(k)}` : dayName(k);
 function taskRow(t, brief) {
   const bits = [t.due && (brief !== true || t.due !== today()) && dueName(t.due), repName(t), brief !== true && t.quad && QUADS[t.quad][0].toLowerCase()].filter(Boolean).join(', ');
   return `<div class="task"><button class="tick" data-act="task-done" data-v="${t.id}" aria-label="Finish ${esc(t.title)}"><i>${TICK}</i></button><button class="t" data-act="edit-task" data-v="${t.id}">${esc(t.title)}${bits ? `<span>${bits[0].toUpperCase() + bits.slice(1)}</span>` : ''}</button></div>`;
@@ -194,7 +231,7 @@ const readRepeat = (f, old) => ({ rep: f.elements.rep.value, days: [...f.querySe
 function taskSheet(t, quad) {
   const q = t ? t.quad : quad || null, times = t ? S.taskLog.filter(l => l.task === t.id) : [];
   const radio = (name, v, on, label, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${v}"${on ? ' checked' : ''}>${label}</label>`;
-  openSheet(`<form id="task-form" data-id="${t?.id || ''}"><h2${t ? ' tabindex="-1" autofocus' : ''}>${t ? 'Edit task' : 'New task'}</h2>${t && t.rep !== 'none' && times.length ? `<p class="note">Done ${plural(times.length, 'time')}, last ${dayName(times[times.length - 1].day)}</p>` : ''}
+  openSheet(`<form id="task-form" data-id="${t?.id || ''}"><h2${t ? ' tabindex="-1" autofocus' : ''}>${t ? 'Edit task' : 'New task'}</h2>${t && t.rep !== 'none' && times.length ? `<p class="note">Done ${plural(times.length, 'time')}, last ${inline(times[times.length - 1].day)}</p>` : ''}
   <label class="stack">Task<input id="k-title" required maxlength="200" autocomplete="off" value="${esc(t?.title || '')}"></label>
   <label class="stack">Due<input id="k-due" type="date" value="${t?.due || ''}"></label>
   <div class="quick">${[['Today', today()], ['Tomorrow', L.addDays(today(), 1)], ['No date', '']].map(([n, v]) => `<button type="button" data-act="quick" data-for="k-due" data-v="${v}">${n}</button>`).join('')}</div>
@@ -219,8 +256,9 @@ function settingsView() {
 }
 function render() {
   const h = ui.habit && habitOf(ui.habit); if (ui.habit && !h) ui.habit = null;
+  const pr = ui.project && projectOf(ui.project); if (ui.project && !pr) ui.project = null;
   const old = $('#heatscroll')?.scrollLeft;
-  view.innerHTML = h ? habitView(h) : { today: todayView, tasks: tasksView, trends: trendsView, settings: settingsView }[ui.tab]();
+  view.innerHTML = h ? habitView(h) : pr ? projectView(pr) : { today: todayView, tasks: tasksView, projects: projectsView, trends: trendsView, settings: settingsView }[ui.tab]();
   document.querySelectorAll('#tabs button').forEach(b => b.dataset.v === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   const hs = $('#heatscroll'); if (hs) hs.scrollLeft = ui.keep && old != null ? old : ui.range === 'last' || ui.range === today().slice(0, 4) && L.toDate(today()).getMonth() > 5 ? 9999 : 0;
   ui.keep = false;
@@ -256,13 +294,14 @@ function buildTone(ctx, frac, totalSecs) {
   return { gain: gain.gain, oscs };
 }
 const toneGain = () => (S.settings.toneVol ?? .5) ** 2 * .6;
+const tracking = t => t?.phase === 'track'; // counts up with no set end
 const toneWanted = () => !!(running() && S.timer.phase === 'focus' && S.settings.tone);
 function stopTone() {
   if (!tone) return; const { gain, oscs } = tone, now = audio.currentTime; tone = null;
   gain.setTargetAtTime(0, now, .12); oscs.forEach(o => o.stop(now + .8));
 }
 function syncTone() {
-  const session = navigator.audioSession, type = S.timer && S.settings.tone ? 'playback' : 'auto'; // 'playback' is heard in silent mode
+  const session = navigator.audioSession, type = S.timer && !tracking(S.timer) && S.settings.tone ? 'playback' : 'auto'; // 'playback' is heard in silent mode
   try { if (session && session.type !== type) session.type = type; } catch { }
   if (!toneWanted()) return stopTone();
   if (!audio || audio.state !== 'running') return;
@@ -275,59 +314,60 @@ function syncTone() {
 }
 const running = () => S.timer && !S.timer.done && S.timer.pausedLeft == null;
 async function syncLock() {
-  if (running() && document.visibilityState === 'visible') {
+  if (running() && !tracking(S.timer) && document.visibilityState === 'visible') { // open-ended tracking needs no alert, so the phone may lock
     if (lock || !navigator.wakeLock) { lockFailed = !lock; return; }
     try {
       const l = await navigator.wakeLock.request('screen'); lock = l; lockFailed = false;
       l.addEventListener('release', () => { if (lock === l) lock = null; });
-      if (!running()) syncLock();
+      if (!running() || tracking(S.timer)) syncLock();
     } catch { lockFailed = true; }
     renderTimer();
   } else if (lock) { const l = lock; lock = null; l.release().catch(() => {}); }
 }
 function begin(habit, phase) {
   unlockAudio();
-  const durMs = S.settings[phase] * 6e4, now = Date.now();
+  const durMs = phase === 'track' ? 864e5 : S.settings[phase] * 6e4, now = Date.now();
   S.timer = { id: uid(), habit, phase, startedAt: now, durMs, endsAt: now + durMs, pausedLeft: null, done: false };
   ui.timerOpen = true; commit(); syncLock();
 }
-function logTimer(secs) {
+function logTimer(secs, note) {
   const t = S.timer; if (S.sessions.some(s => s.id === t.id)) return;
   const was = L.level(total(idx().all)).level;
-  S.sessions.push({ id: t.id, habit: t.habit, day: L.dayKey(t.startedAt), secs, at: t.startedAt, src: 'timer' }); ix = null;
+  S.sessions.push({ id: t.id, habit: t.habit, day: L.dayKey(t.startedAt), secs, at: t.startedAt, src: 'timer', ...(note && { note }) }); ix = null;
   const lv = L.level(total(idx().all)).level; if (lv > was) { t.level = lv; }
 }
 function tick() {
   if (lastDay !== today() && !sheet.open) { lastDay = today(); render(); }
   syncTone();
   if (running() && Date.now() >= S.timer.endsAt) {
-    if (S.timer.phase === 'focus') logTimer(Math.round(S.timer.durMs / 1000));
+    if (S.timer.phase !== 'break') logTimer(Math.round(S.timer.durMs / 1000));
     S.timer.done = true; ui.timerOpen = true; stopTone(); chime(); commit(); syncLock();
   } else if (S.timer) renderTimer();
 }
 function renderTimer() {
-  const t = S.timer, h = t && habitOf(t.habit), mini = $('#mini');
+  const t = S.timer, h = t && itemOf(t.habit), mini = $('#mini');
   timerEl.hidden = !(h && ui.timerOpen); mini.hidden = !h || ui.timerOpen;
   document.body.style.overflow = timerEl.hidden ? '' : 'hidden';
   if (!h) { drawn = ''; return; }
-  const left = t.done ? 0 : t.pausedLeft ?? Math.max(0, t.endsAt - Date.now()), focus = t.phase === 'focus', paused = t.pausedLeft != null;
-  if (!mini.hidden) mini.innerHTML = `<span>${esc(h.name)}, ${t.done ? 'finished' : paused ? 'paused' : focus ? 'focus' : 'break'}</span><b>${clock(left)}</b>`;
+  const left = t.done ? 0 : t.pausedLeft ?? Math.max(0, t.endsAt - Date.now()), focus = t.phase !== 'break', open = tracking(t), paused = t.pausedLeft != null;
+  const gone = L.elapsedMs(t, Date.now()), shown = open ? clock(Math.floor(gone / 1000) * 1000) : clock(left);
+  if (!mini.hidden) mini.innerHTML = `<span>${esc(h.name)}, ${t.done ? 'finished' : paused ? 'paused' : open ? 'tracking' : focus ? 'focus' : 'break'}</span><b>${shown}</b>`;
   const logged = S.sessions.find(s => s.id === t.id), key = [t.id, t.done, paused, lockFailed, t.level, t.durMs, logged?.secs, S.settings.tone, !!tone].join();
   if (key !== drawn) {
     drawn = key;
     const n = S.sessions.filter(s => s.src === 'timer' && s.day === today() && s.habit === h.id).length, d = idx().by[h.id].get(today()) || 0;
     timerEl.style.setProperty('--c', `var(--c${h.color})`);
-    timerEl.innerHTML = `<div><h2>${esc(h.name)}</h2><p class="note">${t.done ? focus ? `${logged ? dur(logged.secs) : 'Nothing'} logged, ${dur(d)} today` : 'Break is over' : focus ? `Focus session ${n + 1} today` : 'Take a break'}</p></div>
+    timerEl.innerHTML = `<div><h2>${esc(h.name)}</h2><p class="note">${t.done ? focus ? `${logged ? dur(logged.secs) : 'Nothing'} logged, ${dur(d)} today` : 'Break is over' : open ? `Started ${new Date(t.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}, ${dur(d)} logged today` : focus ? `Focus session ${n + 1} today` : 'Take a break'}</p></div>
     <div class="ring"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94"/><circle class="arc" cx="100" cy="100" r="94" pathLength="100" stroke-dasharray="100"/></svg><div><b id="left"></b>${t.done || paused ? `<span class="note">${t.done ? 'Done' : 'Paused'}</span>` : ''}</div></div>
-    <p class="note">${t.level ? `You reached level ${t.level}` : t.done || paused ? '' : lockFailed ? 'Your phone may lock by itself. The time still counts.' : 'Screen stays on while this is open'}</p>
-    ${!t.done && focus ? `<button class="link" data-act="tone">${!S.settings.tone ? 'Focus tone off, turn on' : paused || tone ? 'Focus tone on, turn off' : 'Tap to resume the focus tone'}</button>` : ''}
-    ${!t.done ? `<button class="link" data-act="length">${dur(t.durMs / 1000)} ${focus ? 'session' : 'break'}, change</button>` : focus && logged ? `<button class="link" data-act="edit-session" data-v="${t.id}">Stopped sooner? Adjust time</button>` : ''}
+    <p class="note">${t.level ? `You reached level ${t.level}` : t.done || paused ? '' : open ? 'You can lock your phone. The time keeps counting.' : lockFailed ? 'Your phone may lock by itself. The time still counts.' : 'Screen stays on while this is open'}</p>
+    ${!t.done && focus && !open ? `<button class="link" data-act="tone">${!S.settings.tone ? 'Focus tone off, turn on' : paused || tone ? 'Focus tone on, turn off' : 'Tap to resume the focus tone'}</button>` : ''}
+    ${!t.done && !open ? `<button class="link" data-act="length">${dur(t.durMs / 1000)} ${focus ? 'session' : 'break'}, change</button>` : t.done && focus && logged ? `<button class="link" data-act="edit-session" data-v="${t.id}">Stopped sooner? Adjust time</button>` : ''}
     <div class="btns">${t.done
       ? focus ? `<button class="btn main" data-act="phase" data-v="break">Take a ${S.settings.break} min break</button><button class="btn" data-act="phase" data-v="focus">Focus again</button><button class="btn" data-act="clear-timer">Done for now</button>`
         : `<button class="btn main" data-act="phase" data-v="focus">Start ${S.settings.focus} min focus</button><button class="btn" data-act="clear-timer">Done for now</button>`
-      : `<button class="btn main" data-act="pause">${paused ? 'Resume' : 'Pause'}</button><button class="btn" data-act="${focus ? 'stop' : 'clear-timer'}">${focus ? 'End early' : 'Skip break'}</button><button class="btn" data-act="hide-timer">Back to habits</button>`}</div>`;
+      : `<button class="btn main" data-act="pause">${paused ? 'Resume' : 'Pause'}</button><button class="btn" data-act="${focus ? 'stop' : 'clear-timer'}">${open ? 'Stop and log' : focus ? 'End early' : 'Skip break'}</button><button class="btn" data-act="hide-timer">Back to the app</button>`}</div>`;
   }
-  const el = $('#left'); if (el) { el.textContent = clock(left); timerEl.querySelector('.arc').style.strokeDashoffset = 100 - left / t.durMs * 100; }
+  const el = $('#left'); if (el) { el.textContent = shown; el.classList.toggle('long', shown.length > 6); timerEl.querySelector('.arc').style.strokeDashoffset = 100 - (open ? gone % 36e5 / 36e5 : left / t.durMs) * 100; }
 }
 
 /* ---------- sheets ---------- */
@@ -338,6 +378,7 @@ function ask(title, body, buttons) {
   openSheet(`<h2>${esc(title)}</h2><p class="note" style="margin-top:8px">${esc(body)}</p><div class="btns">${buttons.map((b, i) => `<button class="btn ${b[2] || ''}" data-i="${i}">${esc(b[0])}</button>`).join('')}</div>`);
   sheet.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { closeSheet(); buttons[b.dataset.i][1]?.(); });
 }
+const colorPick = on => `<label class="stack">Color</label><div class="sw">${[...Array(L.COLORS).keys()].map(c => `<label style="--c:var(--c${c})"><input type="radio" name="color" value="${c}" aria-label="${['Blue', 'Orange', 'Teal', 'Yellow', 'Pink', 'Green', 'Violet', 'Red'][c]}"${c === on ? ' checked' : ''}></label>`).join('')}</div>`;
 function habitSheet(h) {
   const used = S.habits.filter(x => !x.archived).map(x => x.color), free = [...Array(L.COLORS).keys()].find(c => !used.includes(c)) ?? S.habits.length % L.COLORS;
   openSheet(`<form id="habit-form" data-id="${h?.id || ''}"><h2${h ? ' tabindex="-1" autofocus' : ''}>${h ? 'Edit habit' : 'New habit'}</h2>
@@ -347,7 +388,7 @@ function habitSheet(h) {
   <div class="quick">${[10, 25, 50, 60, 90].map(m => `<button type="button" data-act="quick" data-for="h-goal" data-v="${m}">${m}</button>`).join('')}</div>
   <p class="note" style="margin-top:8px">The total you want to reach each day. It doesn’t change the timer, which runs ${S.settings.focus} min at a time. You can change that on the timer screen or in Settings.</p></div>
   ${repeatFields(h ? L.planOn(h, today()) : { rep: 'daily' })}${h ? '<p class="note" style="margin-top:8px">A new schedule counts from today. Earlier days stay as they were.</p>' : ''}
-  <label class="stack">Color</label><div class="sw">${[...Array(L.COLORS).keys()].map(c => `<label style="--c:var(--c${c})"><input type="radio" name="color" value="${c}" aria-label="${['Blue', 'Orange', 'Teal', 'Yellow', 'Pink', 'Green', 'Violet', 'Red'][c]}"${c === (h ? h.color : free) ? ' checked' : ''}></label>`).join('')}</div>
+  ${colorPick(h ? h.color : free)}
   <div class="btns"><button class="btn main">${h ? 'Save' : 'Add habit'}</button>${h ? `${h.archived ? '' : `<button type="button" class="btn" data-act="move-up" data-v="${h.id}">Move up in list</button>`}<button type="button" class="btn" data-act="archive" data-v="${h.id}">${h.archived ? 'Bring back' : 'Archive and keep history'}</button><button type="button" class="btn danger" data-act="del-habit" data-v="${h.id}">Delete habit and history</button>` : ''}<button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
   if (!h) $('#h-name').focus();
 }
@@ -357,20 +398,22 @@ function logSheet(h) {
   <div class="btns"><button class="btn main" value="1">Mark done</button><button class="btn" value="">Mark not done</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
   openSheet(`<form id="log-form" data-id="${h.id}"><h2>Add time to ${esc(h.name)}</h2>
   <label class="stack">Minutes<input id="l-min" type="number" inputmode="numeric" min="1" max="1440" required value="25"></label><div class="quick">${[10, 15, 25, 45, 60].map(m => `<button type="button" data-act="quick" data-for="l-min" data-v="${m}">${m}</button>`).join('')}</div>
-  <label class="stack">Day<input id="l-day" type="date" required max="${today()}" value="${day}"></label>
+  <label class="stack">Day<input id="l-day" type="date" required max="${today()}" value="${day}"></label>${noteField(h.id)}
   <div class="btns"><button class="btn main">Add time</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
 }
 const mins = secs => Math.max(1, Math.floor(secs / 60));
 const minField = (id, label, v, quick, max = 1440) => `<label class="stack">${label}<input id="${id}" type="number" inputmode="numeric" min="1" max="${max}" required value="${v}"></label><div class="quick">${quick.filter(m => m <= max).map(m => `<button type="button" data-act="quick" data-for="${id}" data-v="${m}">${m}</button>`).join('')}</div>`;
 function editSheet(s) {
   openSheet(`<form id="edit-form" data-id="${s.id}"><h2 tabindex="-1" autofocus>Edit session</h2>${minField('e-min', 'Minutes you really did', mins(s.secs), [5, 10, 15, 20, 25])}
-  <label class="stack">Day<input id="e-day" type="date" required max="${today()}" value="${s.day}"></label>
+  <label class="stack">Day<input id="e-day" type="date" required max="${today()}" value="${s.day}"></label>${noteField(s.habit, s.note)}
   <div class="btns"><button class="btn main">Save</button><button type="button" class="btn danger" data-act="del-session" data-v="${s.id}">Delete session</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
 }
+const noteField = (item, v = '') => projectOf(item) ? `<label class="stack">What did you work on? (optional)<input id="n-note" maxlength="200" autocomplete="off" value="${esc(v)}"></label>` : '';
+const noteOf = () => $('#n-note')?.value.trim() || '';
 function stopSheet(secs) {
   const m = mins(secs);
   openSheet(`<form id="stop-form" data-id="${S.timer.id}" data-secs="${secs}"><h2 tabindex="-1" autofocus>End this session?</h2><p class="note" style="margin-top:8px">The timer has run for ${dur(secs)}. If you stopped sooner, change the minutes to what you really did.</p>
-  ${minField('s-min', 'Minutes to log', m, [5, 10, 15, 20, 30, 45].filter(x => x < m), m)}
+  ${minField('s-min', 'Minutes to log', m, [5, 10, 15, 20, 30, 45].filter(x => x < m), m)}${noteField(S.timer.habit)}
   <div class="btns"><button class="btn main">Log time and end</button><button type="button" class="btn" data-act="close">Keep going</button><button type="button" class="btn danger" data-act="discard">End without logging</button></div></form>`);
 }
 function lengthSheet() {
@@ -380,10 +423,10 @@ function lengthSheet() {
   <div class="btns"><button class="btn main">Change length</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
 }
 // secs 0 ends without logging. The timer may have finished by itself while the sheet was open, so the log is corrected either way.
-function endTimer(secs) {
+function endTimer(secs, note) {
   const t = S.timer; if (!t) return;
   S.sessions = S.sessions.filter(s => s.id !== t.id); ix = null;
-  if (secs) logTimer(secs);
+  if (secs) logTimer(secs, note);
   S.timer = null; syncLock(); commit(); if (secs) toast(`${dur(secs)} logged`);
 }
 sheet.addEventListener('change', e => { // show only the fields that apply
@@ -399,8 +442,8 @@ function setCheck(h, day, on) {
   if (!on && L.met(h, idx().by[h.id], day)) toast('Still counts from the time you logged that day');
 }
 sheet.addEventListener('submit', e => {
-  e.preventDefault(); const f = e.target, h = habitOf(f.dataset.id), id = f.dataset.id;
-  if (f.id === 'stop-form') { const m = Math.round(+$('#s-min').value), secs = +f.dataset.secs; closeSheet(); if (S.timer?.id === id) endTimer(m === mins(secs) ? secs : m * 60); return; }
+  e.preventDefault(); const f = e.target, h = itemOf(f.dataset.id), id = f.dataset.id;
+  if (f.id === 'stop-form') { const m = Math.round(+$('#s-min').value), secs = +f.dataset.secs, note = noteOf(); closeSheet(); if (S.timer?.id === id) endTimer(m === mins(secs) ? secs : m * 60, note); return; }
   if (f.id === 'check-form') { setCheck(h, $('#c-day').value, !!e.submitter?.value); ui.keep = true; closeSheet(); commit(); return; }
   if (f.id === 'task-form') {
     const title = $('#k-title').value.trim(); if (!title) { $('#k-title').value = ''; $('#k-title').reportValidity(); return; }
@@ -412,7 +455,7 @@ sheet.addEventListener('submit', e => {
   }
   if (f.id === 'edit-form') {
     const s = S.sessions.find(x => x.id === id), m = Math.round(+$('#e-min').value);
-    if (s) { if (m !== mins(s.secs)) s.secs = m * 60; s.day = $('#e-day').value; if (S.timer?.id === id) delete S.timer.level; ui.keep = true; toast('Session updated'); }
+    if (s) { if (m !== mins(s.secs)) s.secs = m * 60; s.day = $('#e-day').value; if ($('#n-note')) { if (noteOf()) s.note = noteOf(); else delete s.note; } if (S.timer?.id === id) delete S.timer.level; ui.keep = true; toast('Session updated'); }
     closeSheet(); commit(); return;
   }
   if (f.id === 'length-form') {
@@ -421,13 +464,18 @@ sheet.addEventListener('submit', e => {
     if (t?.id === id && !t.done) { const gone = L.elapsedMs(t, Date.now()); t.durMs = Math.max(m * 6e4, Math.min(gone, t.durMs)); if (t.pausedLeft != null) t.pausedLeft = Math.max(1, t.durMs - gone); else t.endsAt = Date.now() + t.durMs - gone; }
     commit(); tick(); return;
   }
+  if (f.id === 'project-form') {
+    const name = $('#p-name').value.trim(), color = +f.elements.color.value; if (!name) { $('#p-name').value = ''; $('#p-name').reportValidity(); return; }
+    if (h) Object.assign(h, { name, color }); else { S.projects.push({ id: uid(), name, color, created: today(), done: null }); navigator.storage?.persist?.().catch(() => {}); }
+    drawn = ''; closeSheet(); commit(); return;
+  }
   if (f.id === 'habit-form') {
     const name = $('#h-name').value.trim(), kind = f.elements.kind.value, plan = readRepeat(f, h && L.planOn(h, today())), min = Math.round(+$('#h-goal').value) || 25, color = +f.elements.color.value;
     if (!name) { $('#h-name').value = ''; $('#h-name').reportValidity(); return; }
     if (h) { h.name = name; h.color = color; h.kind = kind; if (kind === 'time') L.setGoal(h, min, today()); L.setPlan(h, plan, today()); drawn = ''; }
     else { S.habits.push({ id: uid(), name, color, kind, goals: [{ from: '2000-01-01', min }], plans: [{ from: '2000-01-01', ...plan }], archived: false }); navigator.storage?.persist?.().catch(() => {}); }
   } else {
-    S.sessions.push({ id: uid(), habit: h.id, day: $('#l-day').value, secs: Math.round(+$('#l-min').value) * 60, at: Date.now(), src: 'manual' });
+    S.sessions.push({ id: uid(), habit: h.id, day: $('#l-day').value, secs: Math.round(+$('#l-min').value) * 60, at: Date.now(), src: 'manual', ...(noteOf() && { note: noteOf() }) });
     toast('Time added');
   }
   closeSheet(); commit();
@@ -449,15 +497,17 @@ $('#restore-file').addEventListener('change', async e => {
   try { const raw = JSON.parse(await f.text()); inc = L.clean(raw); if (!isNaN(Date.parse(raw.exportedAt))) when = ` from ${dayName(L.dayKey(raw.exportedAt))}`; }
   catch (err) { ask('Couldn’t restore', err instanceof SyntaxError ? 'This file is not a backup from this app.' : err.message, [['OK', null, 'main']]); return; }
   finally { e.target.value = ''; }
-  const apply = async next => { await store.put('before-restore', S); S = next; await save(); syncLock(); go({ tab: 'today', habit: null }); toast('Backup restored'); };
-  const sum = s => `${plural(s.habits.length, 'habit')}, ${plural(s.sessions.length, 'session')}, ${plural(s.checks.length, 'check-off')} and ${plural(s.tasks.length, 'task')}`;
+  const apply = async next => { await store.put('before-restore', S); S = next; await save(); syncLock(); go({ tab: 'today', habit: null, project: null }); toast('Backup restored'); };
+  const sum = s => `${plural(s.habits.length, 'habit')}, ${plural(s.sessions.length, 'session')}, ${plural(s.checks.length, 'check-off')} and ${plural(s.tasks.length, 'task')}, plus ${plural(s.projects.length, 'project')}`;
   const text = `The backup${when} has ${sum(inc)}. You have ${sum(S)} here now. You can undo this in Settings.`;
-  ask('Restore this backup?', text, S.habits.length || S.tasks.length ? [['Replace what’s here', () => apply(inc), 'main'], ['Combine both', () => apply(L.merge(S, inc))], ['Cancel']] : [['Restore', () => apply(inc), 'main'], ['Cancel']]);
+  ask('Restore this backup?', text, S.habits.length || S.tasks.length || S.projects.length ? [['Replace what’s here', () => apply(inc), 'main'], ['Combine both', () => apply(L.merge(S, inc))], ['Cancel']] : [['Restore', () => apply(inc), 'main'], ['Cancel']]);
 });
 
 /* ---------- taps ---------- */
 const acts = {
-  tab: v => go({ tab: v, habit: null }), habit: v => go({ habit: v }), back: () => go({ habit: null }),
+  tab: v => go({ tab: v, habit: null, project: null }), habit: v => go({ habit: v }), back: () => go({ habit: null, project: null }),
+  // A project finished long ago opens on its last active year, not an empty calendar.
+  project: v => { const last = [...idx().by[v].keys()].sort().pop(); go({ project: v, range: last && last < L.addDays(today(), -364) ? last.slice(0, 4) : 'last' }); },
   more: () => { ui.more = ui.keep = true; render(); },
   unit: v => { ui.unit = v; ui.bar = null; ui.keep = true; render(); }, bar: v => { ui.bar = +v; ui.keep = true; render(); },
   cell: (v, el) => { ui.cell = ui.cell === el.dataset.k ? null : el.dataset.k; ui.keep = true; render(); },
@@ -467,7 +517,7 @@ const acts = {
   'task-done': v => { const t = S.tasks.find(x => x.id === v), id = uid(); L.completeTask(S, v, today(), id); commit(); toast(t.rep === 'none' ? 'Task done' : `Done. Next: ${dueName(t.due).toLowerCase() === 'tomorrow' ? 'tomorrow' : dueName(t.due)}`, 'Undo', () => { L.undoTask(S, id); commit(); }); },
   'task-undo': v => { L.undoTask(S, v); commit(); toast('Back on your list'); },
   'del-task': v => { const t = S.tasks.find(x => x.id === v), log = S.taskLog.filter(l => l.task === v); closeSheet(); S.tasks = S.tasks.filter(x => x !== t); S.taskLog = S.taskLog.filter(l => l.task !== v); commit(); toast('Task deleted', 'Undo', () => { S.tasks.push(t); S.taskLog.push(...log); S.taskLog.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0); commit(); }); },
-  'edit-habit': v => habitSheet(habitOf(v)), log: v => logSheet(habitOf(v)), close: closeSheet,
+  'edit-habit': v => habitSheet(habitOf(v)), log: v => logSheet(itemOf(v)), close: closeSheet,
   quick: (v, el) => { const i = $('#' + el.dataset.for); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); },
   'mon-fri': () => sheet.querySelectorAll('[name=wd]').forEach((i, n) => i.checked = n > 0 && n < 6),
   'move-up': v => { const i = S.habits.findIndex(h => h.id === v); let j = i - 1; while (j >= 0 && S.habits[j].archived) j--; if (j >= 0) S.habits.splice(j, 0, S.habits.splice(i, 1)[0]); closeSheet(); commit(); toast(j >= 0 ? 'Moved up' : 'Already at the top'); },
@@ -477,16 +527,23 @@ const acts = {
   length: () => lengthSheet(),
   tone: () => { if (!(S.settings.tone && running() && !tone)) S.settings.tone = !S.settings.tone; save(); },
   discard: () => { closeSheet(); endTimer(0); },
-  'del-session': v => { if (sheet.open) closeSheet(); const i = S.sessions.findIndex(s => s.id === v), s = S.sessions[i]; if (!s) return; drawn = ''; S.sessions.splice(i, 1); ui.keep = true; commit(); toast('Session deleted', 'Undo', () => { if (habitOf(s.habit)) { S.sessions.push(s); commit(); } }); },
+  'del-session': v => { if (sheet.open) closeSheet(); const i = S.sessions.findIndex(s => s.id === v), s = S.sessions[i]; if (!s) return; drawn = ''; S.sessions.splice(i, 1); ui.keep = true; commit(); toast('Session deleted', 'Undo', () => { if (itemOf(s.habit)) { S.sessions.push(s); commit(); } }); },
   start: v => { const t = S.timer; if (t && !t.done) { ui.timerOpen = true; if (t.habit !== v) toast('End this session first'); return render(); } begin(v, 'focus'); },
   phase: v => begin(S.timer.habit, v),
+  track: v => { const t = S.timer; if (t && !t.done) { ui.timerOpen = true; if (t.habit !== v) toast('End this session first'); return render(); } begin(v, 'track'); },
+  'edit-project': v => projectSheet(projectOf(v)),
+  'finish-project': v => {
+    const p = projectOf(v), before = p.done; if (S.timer?.habit === v) { if (!S.timer.done) { ui.timerOpen = true; render(); return toast('Stop its timer first'); } S.timer = null; }
+    p.done = before ? null : today(); commit(); scrollTo(0, 0); toast(before ? 'Project reopened' : 'Project complete. Its log is kept.', 'Undo', () => { p.done = before; commit(); });
+  },
+  'del-project': v => { const p = projectOf(v), n = S.sessions.filter(s => s.habit === v).length; ask(`Delete ${p.name}?`, `This removes the project and its ${plural(n, 'session')} for good. Marking it complete keeps them.`, [['Delete', () => { S.projects = S.projects.filter(x => x.id !== v); S.sessions = S.sessions.filter(s => s.habit !== v); if (S.timer?.habit === v) S.timer = null; syncLock(); commit(); }, 'danger'], ['Cancel']]); },
   pause: () => { const t = S.timer, now = Date.now(); if (t.pausedLeft == null) t.pausedLeft = Math.max(1, t.endsAt - now); else { unlockAudio(); t.endsAt = now + t.pausedLeft; t.pausedLeft = null; } commit(); syncLock(); },
   stop: () => { const secs = Math.floor(L.elapsedMs(S.timer, Date.now()) / 1000);
     if (secs >= 60) stopSheet(secs); else ask('End this session?', 'Less than a minute has passed, so there is nothing to log yet.', [['Keep going', null, 'main'], ['End session', () => endTimer(0), 'danger']]); },
   'clear-timer': () => { S.timer = null; syncLock(); commit(); },
   'hide-timer': () => { ui.timerOpen = false; render(); }, 'open-timer': () => { ui.timerOpen = true; renderTimer(); },
   export: exportBackup, restore: () => $('#restore-file').click(),
-  'undo-restore': async () => { const old = await store.get('before-restore'); if (!old) return; await store.put('before-restore', S); S = L.upgrade(old); await save(); syncLock(); go({ tab: 'today', habit: null }); toast('Restore undone'); },
+  'undo-restore': async () => { const old = await store.get('before-restore'); if (!old) return; await store.put('before-restore', S); S = L.upgrade(old); await save(); syncLock(); go({ tab: 'today', habit: null, project: null }); toast('Restore undone'); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.v, b); if (toneWanted()) unlockAudio(); syncTone(); renderTimer(); });
 // Saved on every keystroke: on iPhone, tapping a button doesn't end editing, so 'change' may never fire.

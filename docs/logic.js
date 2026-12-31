@@ -10,12 +10,12 @@
   const isDay = k => typeof k === 'string' && /^\d{4}-\d\d-\d\d$/.test(k) && dayKey(toDate(k)) === k;
 
   const fresh = () => ({
-    version: 3, habits: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
+    version: 4, habits: [], projects: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
     settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5 },
   });
 
-  // Saves from before check-offs and tasks (version 1) or schedules (version 2) lack the newer fields.
-  const upgrade = s => ({ ...s, version: 3, checks: s.checks || [], tasks: (s.tasks || []).map(t => ({ ...t, days: t.days || (t.due ? [toDate(t.due).getDay()] : []) })), taskLog: s.taskLog || [], habits: s.habits.map(h => ({ ...h, kind: h.kind || 'time', plans: h.plans || [{ from: '2000-01-01', rep: 'daily', days: [], every: 2 }] })) });
+  // Saves from before check-offs and tasks (version 1) schedules (version 2) or projects (version 3) lack the newer fields.
+  const upgrade = s => ({ ...s, version: 4, projects: s.projects || [], checks: s.checks || [], tasks: (s.tasks || []).map(t => ({ ...t, days: t.days || (t.due ? [toDate(t.due).getDay()] : []) })), taskLog: s.taskLog || [], habits: s.habits.map(h => ({ ...h, kind: h.kind || 'time', plans: h.plans || [{ from: '2000-01-01', rep: 'daily', days: [], every: 2 }] })) });
 
   // The goal is stored with the day it took effect, so changing it doesn't rewrite history.
   function goalOn(h, day) {
@@ -29,10 +29,11 @@
     h.goals.push({ from: today, min });
   }
 
-  // all: day -> secs, by: habit -> (day -> secs), done: habit -> checked days, checks: day -> number of check-offs
+  // all: day -> secs, by: habit -> (day -> secs), done: habit -> checked days (projects log time under their own id, like habits), checks: day -> number of check-offs
   function index(state) {
     const all = new Map(), by = {}, done = {}, checks = new Map();
     for (const h of state.habits) { by[h.id] = new Map(); done[h.id] = new Set(); }
+    for (const p of state.projects || []) by[p.id] = new Map();
     for (const c of state.checks || []) { done[c.habit]?.add(c.day); checks.set(c.day, (checks.get(c.day) || 0) + 1); }
     for (const s of state.sessions) {
       all.set(s.day, (all.get(s.day) || 0) + s.secs);
@@ -156,7 +157,7 @@
   function clean(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.habits) || !Array.isArray(raw.sessions))
       throw new Error('This file is not a backup from this app.');
-    if (raw.version > 3) throw new Error('This backup comes from a newer version of the app. Update the app first.');
+    if (raw.version > 4) throw new Error('This backup comes from a newer version of the app. Update the app first.');
     const out = fresh(), ids = new Set(), sids = new Set(), okId = v => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
     for (const h of raw.habits) {
       if (!h || !okId(h.id) || ids.has(h.id) || typeof h.name !== 'string') throw new Error('This backup has a damaged habit in it, so nothing was changed.');
@@ -168,15 +169,21 @@
       out.habits.push({ id: h.id, name: h.name.slice(0, 60), color: Number.isInteger(h.color) ? num(h.color, 0, COLORS - 1, 0) : 0,
         kind: h.kind === 'check' ? 'check' : 'time', goals: goals.length ? goals : [{ from: '2000-01-01', min: 30 }], plans: plans.length ? plans : [{ from: '2000-01-01', rep: 'daily', days: [], every: 2 }], archived: !!h.archived });
     }
+    const habitIds = new Set(ids);
+    for (const p of Array.isArray(raw.projects) ? raw.projects : []) {
+      if (!p || !okId(p.id) || ids.has(p.id) || typeof p.name !== 'string') throw new Error('This backup has a damaged project in it, so nothing was changed.');
+      ids.add(p.id);
+      out.projects.push({ id: p.id, name: p.name.slice(0, 60), color: Number.isInteger(p.color) ? num(p.color, 0, COLORS - 1, 0) : 0, created: isDay(p.created) ? p.created : null, done: isDay(p.done) ? p.done : null });
+    }
     for (const s of raw.sessions) {
       if (!s || !okId(s.id) || !ids.has(s.habit) || !isDay(s.day) || !num(s.secs, 1, 86400, 0)) throw new Error('This backup has a damaged session in it, so nothing was changed.');
       if (sids.has(s.id)) continue;
       sids.add(s.id);
-      out.sessions.push({ id: s.id, habit: s.habit, day: s.day, secs: Math.round(s.secs), at: num(s.at, 0, 1e14, null), src: s.src === 'timer' ? 'timer' : 'manual' });
+      out.sessions.push({ id: s.id, habit: s.habit, day: s.day, secs: Math.round(s.secs), at: num(s.at, 0, 1e14, null), src: s.src === 'timer' ? 'timer' : 'manual', ...(typeof s.note === 'string' && s.note && { note: s.note.slice(0, 200) }) });
     }
     const seen = new Set(), tids = new Set(), lids = new Set(), list = v => Array.isArray(v) ? v : [];
     for (const k of list(raw.checks)) {
-      if (!k || !ids.has(k.habit) || !isDay(k.day)) throw new Error('This backup has a damaged check-off in it, so nothing was changed.');
+      if (!k || !habitIds.has(k.habit) || !isDay(k.day)) throw new Error('This backup has a damaged check-off in it, so nothing was changed.');
       if (!seen.has(k.habit + k.day)) { seen.add(k.habit + k.day); out.checks.push({ habit: k.habit, day: k.day }); }
     }
     for (const t of list(raw.tasks)) {
@@ -197,7 +204,7 @@
   }
   function merge(cur, inc) {
     const out = { ...cur }, key = x => x.id || x.habit + x.day, own = new Set(cur.tasks.map(t => t.id));
-    for (const k of ['habits', 'sessions', 'checks', 'tasks']) { const have = new Set(cur[k].map(key)); out[k] = [...cur[k], ...inc[k].filter(x => !have.has(key(x)))]; }
+    for (const k of ['habits', 'projects', 'sessions', 'checks', 'tasks']) { const have = new Set(cur[k].map(key)); out[k] = [...cur[k], ...inc[k].filter(x => !have.has(key(x)))]; }
     // A task kept from this phone keeps its own log too, so its next date and its history agree.
     out.taskLog = [...cur.taskLog, ...inc.taskLog.filter(l => !own.has(l.task))];
     return out;

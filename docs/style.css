@@ -46,6 +46,13 @@ section.block{padding-top:26px}
 .play.on svg{margin:0}
 .tick{width:60px;height:60px;border-radius:50%;border:4px solid var(--c);display:grid;place-items:center}
 .tick.on{background:var(--c)}.tick svg{width:28px;height:28px;fill:none;stroke:#151211;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}.tick.on svg{visibility:visible}
+/* projects */
+.cal{display:block}.cal rect{rx:3.5}
+.project{border-bottom:1px solid var(--line);padding:16px 0}
+.project .habit{border:0;padding:0}
+.project .strip{display:block;width:100%;margin-top:12px}.project .strip svg{width:100%;height:auto}
+.log .said{color:var(--ink);overflow-wrap:anywhere}
+.ring b.long{font-size:clamp(38px,14vw,56px)}
 /* tasks */
 .task{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;border-bottom:1px solid var(--line);min-height:62px;--c:var(--ink)}
 .task .tick{width:44px;height:44px;border:0}.task .tick i{width:28px;height:28px;border-radius:50%;border:2.5px solid currentColor;display:grid;place-items:center}
@@ -127,7 +134,7 @@ dialog{border:0;padding:24px 20px calc(24px + var(--bot));background:var(--bg);c
 dialog h2:focus{outline:0}
 dialog::backdrop{background:#0009}
 #tabs{position:fixed;inset:auto 0 0;display:flex;justify-content:center;background:var(--bg);border-top:1px solid var(--line);padding:0 12px var(--bot);z-index:2}
-#tabs button{flex:1;max-width:190px;min-height:58px;font-weight:650;color:var(--dim)}
+#tabs button{flex:1;max-width:190px;min-height:58px;font-weight:650;font-size:clamp(12px,3.9vw,16px);color:var(--dim)}
 #tabs [aria-current]{color:var(--ink);box-shadow:inset 0 4px var(--field)}
 #mini{position:fixed;left:14px;right:14px;bottom:calc(70px + var(--bot));max-width:572px;margin:auto;min-height:56px;border-radius:16px;background:#151211;color:#fff;border:1px solid #4a403c;padding:0 18px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:650;z-index:2;text-align:left}
 #mini b{font-size:20px;font-variant-numeric:tabular-nums}
