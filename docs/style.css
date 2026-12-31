@@ -59,7 +59,8 @@ section.block{padding-top:26px}
 .quad .top{display:flex;justify-content:space-between;align-items:flex-start;width:100%;text-align:left;font-weight:750;font-size:17px;line-height:1.2;min-height:44px}
 .quad .top small{display:block;font-size:13px;font-weight:400;margin-top:2px}.quad .top b{font-size:24px;line-height:1;font-weight:500}
 .quad .task{border:0;grid-template-columns:36px minmax(0,1fr);min-height:44px;font-size:15px}.quad .task .tick{width:36px}.quad .task .tick i{width:22px;height:22px}.quad .task .t{padding:5px 0 5px 2px}.quad .task .t span{font-size:13px}.quad.q-do .t span{color:#ffe3dc}
-.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}.pick.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}.pick.three{grid-template-columns:repeat(3,minmax(0,1fr))}.pick.seven{grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.pick.seven label{padding:6px 0}
+.pick.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .pick input{position:absolute;opacity:0;pointer-events:none}
 .pick label{position:relative;display:flex;flex-direction:column;justify-content:center;min-height:48px;padding:6px 8px;border-radius:12px;background:var(--card);font-weight:600;text-align:center;line-height:1.2;font-size:15px}
 .pick label small{font-size:13px;font-weight:400;color:var(--dim)}.pick label.all{grid-column:1/-1}
@@ -77,6 +78,7 @@ section.block{padding-top:26px}
 .heat .l2,.key .l2{fill:color-mix(in oklab,var(--c) 62%,var(--empty));background:color-mix(in oklab,var(--c) 62%,var(--empty))}
 .heat .l3,.key .l3{fill:var(--c);background:var(--c)}
 .heat .l4,.key .l4{fill:color-mix(in oklab,var(--c) 65%,var(--ink));background:color-mix(in oklab,var(--c) 65%,var(--ink))}
+.heat rect.off{fill-opacity:.32}.key i.off{opacity:.32}
 .heat rect.sel{stroke:var(--ink);stroke-width:2}
 .key{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--dim);flex-wrap:wrap}
 .key i{width:12px;height:12px;border-radius:3px}

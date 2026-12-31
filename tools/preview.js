@@ -2,9 +2,9 @@
 const fs = require('fs'), d = __dirname + '/../docs/', r = f => fs.readFileSync(d + f, 'utf8');
 function PREVIEW() {
   const L = Logic, S = L.fresh(), t = L.dayKey(Date.now()); let x = 7; const rnd = () => (x = x * 16807 % 2147483647) / 2147483647;
-  [['Reading', 30, 0, .8], ['Guitar', 25, 1, .55], ['Spanish', 20, 2, .7], ['Side project', 60, 6, .5], ['Stretching', 10, 4, .75], ['Drawing', 25, 3, .3]].forEach(([name, min, color, p], i) => {
-    S.habits.push({ id: 'h' + i, name, color, goals: [{ from: '2000-01-01', min }], archived: false });
-    for (let n = 420 - i * 50; n >= 0; n--) if (rnd() < p + .15 * Math.sin(n / 25 + i) && (n || i % 2 === 0))
+  [['Reading', 30, 0, .8], ['Guitar', 25, 1, .55], ['Spanish', 20, 2, .7], ['Side project', 60, 6, .5], ['Exercise', 45, 4, .75], ['Drawing', 25, 3, .3]].forEach(([name, min, color, p], i) => {
+    S.habits.push({ id: 'h' + i, name, color, goals: [{ from: '2000-01-01', min }], ...(name === 'Exercise' && { plans: [{ from: '2000-01-01', rep: 'weekly', days: [1, 2, 3, 4, 5], every: 2 }] }), archived: false });
+    for (let n = 420 - i * 50; n >= 0; n--) if (!(name === 'Exercise' && [0, 6].includes(L.toDate(L.addDays(t, -n)).getDay())) && rnd() < p + .15 * Math.sin(n / 25 + i) && (n || i % 2 === 0))
       S.sessions.push({ id: `s${i}-${n}`, habit: 'h' + i, day: L.addDays(t, -n), secs: Math.max(5, Math.round(min * (.4 + rnd() * 1.3) * (n < 90 ? 1.2 : 1) / 5) * 5) * 60, at: +L.toDate(L.addDays(t, -n)) + Math.round(rnd() * 480 - 180) * 6e4, src: 'timer' });
   });
   ['Take vitamins', 'No phone in bed'].forEach((name, i) => {

@@ -10,12 +10,12 @@
   const isDay = k => typeof k === 'string' && /^\d{4}-\d\d-\d\d$/.test(k) && dayKey(toDate(k)) === k;
 
   const fresh = () => ({
-    version: 2, habits: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
+    version: 3, habits: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
     settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5 },
   });
 
-  // Saves from before check-offs and tasks (version 1) lack the newer lists.
-  const upgrade = s => ({ ...s, version: 2, checks: s.checks || [], tasks: s.tasks || [], taskLog: s.taskLog || [], habits: s.habits.map(h => ({ ...h, kind: h.kind || 'time' })) });
+  // Saves from before check-offs and tasks (version 1) or schedules (version 2) lack the newer fields.
+  const upgrade = s => ({ ...s, version: 3, checks: s.checks || [], tasks: (s.tasks || []).map(t => ({ ...t, days: t.days || (t.due ? [toDate(t.due).getDay()] : []) })), taskLog: s.taskLog || [], habits: s.habits.map(h => ({ ...h, kind: h.kind || 'time', plans: h.plans || [{ from: '2000-01-01', rep: 'daily', days: [], every: 2 }] })) });
 
   // The goal is stored with the day it took effect, so changing it doesn't rewrite history.
   function goalOn(h, day) {
@@ -46,16 +46,44 @@
   const met = (h, days, k, done = NONE) => done.has(k) || (days.get(k) || 0) >= goalOn(h, k) * 60;
   const metDays = (h, days, done = NONE) => new Map([...new Set([...days.keys(), ...done])].filter(k => met(h, days, k, done)).map(k => [k, 1]));
 
-  function streaks(h, days, today, done) {
-    const ok = metDays(h, days, done);
-    let current = 0, k = ok.has(today) ? today : addDays(today, -1);
-    while (ok.has(k)) { current++; k = addDays(k, -1); }
-    let best = 0, run = 0, prev = null;
-    for (const d of [...ok.keys()].sort()) {
-      run = prev && addDays(prev, 1) === d ? run + 1 : 1;
-      prev = d; best = Math.max(best, run);
+  // Schedules are dated like goals: plans = [{ from, rep: daily | weekly | custom, days: [0-6, Sunday first], every }].
+  const cleanDays = v => [...new Set(Array.isArray(v) ? v : [])].filter(d => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+  function planOn(h, day) {
+    let p = h.plans[0];
+    for (const x of h.plans) if (x.from <= day) p = x;
+    return p;
+  }
+  function setPlan(h, { rep, days, every }, today) {
+    const now = planOn(h, today), next = { from: today, rep, days, every };
+    if (now.rep === rep && (rep !== 'weekly' || now.days.join() === days.join()) && (rep !== 'custom' || now.every === every)) return;
+    h.plans = [...h.plans.filter(p => p.from < today), next];
+  }
+  const offWeekday = (p, k) => p.rep === 'weekly' && !p.days.includes(toDate(k).getDay());
+
+  // Walks a habit from its first completed day to today. state: day -> done | missed | off.
+  // Only a missed scheduled day ends a streak. An open today is neither missed nor done.
+  function track(h, days, done, today) {
+    const ok = metDays(h, days, done), state = new Map(), keys = [...ok.keys()].sort();
+    let run = 0, best = 0, last = null, slot = null; // slot: last day the every-N-days count was used up, by doing or missing it
+    const gap = (a, k, n) => a === null || addDays(a, n) <= k;
+    for (let k = keys[0]; k && k <= today; k = addDays(k, 1)) {
+      const p = planOn(h, k);
+      if (ok.has(k)) { state.set(k, 'done'); run++; best = Math.max(best, run); last = slot = k; continue; }
+      const off = p.rep === 'custom' ? !gap(slot, k, p.every) : offWeekday(p, k);
+      if (off) state.set(k, 'off');
+      else if (k < today) { state.set(k, 'missed'); run = 0; slot = k; }
     }
-    return { current, best };
+    const p = planOn(h, today), doneToday = ok.has(today);
+    const due = !doneToday && (p.rep === 'custom' ? gap(last, today, p.every) : !offWeekday(p, today));
+    let next = null;
+    if (!due && !doneToday) { next = p.rep === 'custom' ? addDays(last, p.every) : addDays(today, 1); while (offWeekday(p, next)) next = addDays(next, 1); }
+    return { ok, state, current: run, best, doneToday, due, next };
+  }
+  const isOff = (h, tr, k) => tr.state.has(k) ? tr.state.get(k) === 'off' : !tr.ok.has(k) && offWeekday(planOn(h, k), k);
+  function recent(tr, today, n) { // completed and scheduled days among the last n
+    let hit = 0, all = 0;
+    for (let i = 0; i < n; i++) { const s = tr.state.get(addDays(today, -i)); if (s === 'done') hit++; if (s === 'done' || s === 'missed') all++; }
+    return { hit, all };
   }
 
   // 0 none, 1 under half, 2 under goal, 3 goal met, 4 double the goal
@@ -83,11 +111,11 @@
     return { level: l, xp, into: xp - levelFloor(l), need: levelFloor(l + 1) - levelFloor(l) };
   }
 
-  // rep: none, daily, weekly (both keep their calendar rhythm) or custom (every N days, counted from when it was done).
+  // rep: none, daily, weekly on chosen days (both keep their calendar rhythm) or custom (every N days, counted from when it was done).
   function nextDue(t, today) {
     if (t.rep === 'custom') return addDays(today, t.every);
-    const n = t.rep === 'weekly' ? 7 : 1; let d = addDays(t.due || today, n);
-    while (d <= today) d = addDays(d, n);
+    let d = addDays(t.due > today ? t.due : today, 1);
+    while (offWeekday(t, d)) d = addDays(d, 1);
     return d;
   }
   function completeTask(state, id, today, logId) {
@@ -128,15 +156,17 @@
   function clean(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.habits) || !Array.isArray(raw.sessions))
       throw new Error('This file is not a backup from this app.');
-    if (raw.version > 2) throw new Error('This backup comes from a newer version of the app. Update the app first.');
+    if (raw.version > 3) throw new Error('This backup comes from a newer version of the app. Update the app first.');
     const out = fresh(), ids = new Set(), sids = new Set(), okId = v => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
     for (const h of raw.habits) {
       if (!h || !okId(h.id) || ids.has(h.id) || typeof h.name !== 'string') throw new Error('This backup has a damaged habit in it, so nothing was changed.');
       const goals = (Array.isArray(h.goals) ? h.goals : []).filter(g => g && isDay(g.from) && num(g.min, 1, 1440, 0))
         .map(g => ({ from: g.from, min: g.min })).sort((a, b) => a.from < b.from ? -1 : 1);
+      const plans = (Array.isArray(h.plans) ? h.plans : []).filter(p => p && isDay(p.from) && ['daily', 'weekly', 'custom'].includes(p.rep) && (p.rep !== 'weekly' || cleanDays(p.days).length))
+        .map(p => ({ from: p.from, rep: p.rep, days: cleanDays(p.days), every: Math.round(num(p.every, 1, 365, 2)) })).sort((a, b) => a.from < b.from ? -1 : 1);
       ids.add(h.id);
       out.habits.push({ id: h.id, name: h.name.slice(0, 60), color: Number.isInteger(h.color) ? num(h.color, 0, COLORS - 1, 0) : 0,
-        kind: h.kind === 'check' ? 'check' : 'time', goals: goals.length ? goals : [{ from: '2000-01-01', min: 30 }], archived: !!h.archived });
+        kind: h.kind === 'check' ? 'check' : 'time', goals: goals.length ? goals : [{ from: '2000-01-01', min: 30 }], plans: plans.length ? plans : [{ from: '2000-01-01', rep: 'daily', days: [], every: 2 }], archived: !!h.archived });
     }
     for (const s of raw.sessions) {
       if (!s || !okId(s.id) || !ids.has(s.habit) || !isDay(s.day) || !num(s.secs, 1, 86400, 0)) throw new Error('This backup has a damaged session in it, so nothing was changed.');
@@ -151,9 +181,10 @@
     }
     for (const t of list(raw.tasks)) {
       if (!t || !okId(t.id) || tids.has(t.id) || typeof t.title !== 'string') throw new Error('This backup has a damaged task in it, so nothing was changed.');
-      const rep = ['daily', 'weekly', 'custom'].includes(t.rep) ? t.rep : 'none', day = v => isDay(v) ? v : null;
+      const rep = ['daily', 'weekly', 'custom'].includes(t.rep) ? t.rep : 'none', day = v => isDay(v) ? v : null, days = cleanDays(t.days);
+      if (!days.length && isDay(t.due)) days.push(toDate(t.due).getDay());
       tids.add(t.id);
-      out.tasks.push({ id: t.id, title: t.title.slice(0, 200), quad: ['do', 'plan', 'quick', 'drop'].includes(t.quad) ? t.quad : null, due: day(t.due), rep, every: Math.round(num(t.every, 1, 365, 3)), done: rep === 'none' ? day(t.done) : null });
+      out.tasks.push({ id: t.id, title: t.title.slice(0, 200), quad: ['do', 'plan', 'quick', 'drop'].includes(t.quad) ? t.quad : null, due: day(t.due) || (rep === 'none' ? null : dayKey(Date.now())), rep: rep === 'weekly' && !days.length ? 'daily' : rep, days, every: Math.round(num(t.every, 1, 365, 3)), done: rep === 'none' ? day(t.done) : null });
     }
     for (const l of list(raw.taskLog)) {
       if (!l || !okId(l.id) || !tids.has(l.task) || !isDay(l.day)) throw new Error('This backup has a damaged task in it, so nothing was changed.');
@@ -172,6 +203,6 @@
     return out;
   }
 
-  const api = { COLORS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, upgrade, index, met, metDays, nextDue, completeTask, undoTask, streaks, heatLevel, series, level, toneFrom, elapsedMs, clean, merge };
+  const api = { COLORS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, upgrade, index, met, metDays, nextDue, completeTask, undoTask, planOn, setPlan, offWeekday, track, isOff, recent, heatLevel, series, level, toneFrom, elapsedMs, clean, merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);
