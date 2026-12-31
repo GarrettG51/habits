@@ -83,10 +83,13 @@
   const TONE = [
     [0, 156.8, 170.2],   // 13.4 Hz beat
     [3.5, 140, 150],     // 10 Hz, the baseline
-    [6, 144.5, 155.5],   // 11 Hz
-    [11, 140, 150],      // back to baseline
-    [16, 142.5, 153],    // up a bit: 10.5 Hz
-    [23, 142.5, 153],    // held, then back to the start
+    [6, 140, 150],
+    [7, 150, 161],       // 11 Hz, reached over one minute
+    [11, 150, 161],
+    [12, 140, 150],      // back to baseline
+    [16, 140, 150],
+    [17, 150, 161],      // 11 Hz again
+    [23, 150, 161],      // then slowly back to the start
     [25, 156.8, 170.2],
   ];
   // The rest of the curve from a point in the session (0 to 1): [seconds from now, left, right]

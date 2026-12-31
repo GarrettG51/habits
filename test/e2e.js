@@ -52,9 +52,9 @@ async function tones() {
   const hz = await p.evaluate(async () => {
     const rate = 8000, c = new OfflineAudioContext(2, 100 * rate, rate), t = buildTone(c, 0, 100); t.gain.value = 1; const r = await c.startRendering();
     const f = (ch, at) => { const d = r.getChannelData(ch); let first = 0, last = 0, n = 0; for (let i = Math.max(1, (at - .5) * rate | 0); i < Math.min(d.length, (at + .5) * rate); i++) if (d[i - 1] < 0 && d[i] >= 0) { const x = i - d[i] / (d[i] - d[i - 1]); if (!first) first = x; else n++; last = x; } return n * rate / (last - first); };
-    return [.5, 14, 24, 44, 64, 80, 92, 99.5].map(s => [f(0, s), f(1, s)]);
+    return [.5, 15, 23, 26, 29, 43, 46, 49, 63, 69, 91, 99.5].map(s => [f(0, s), f(1, s)]);
   });
-  const want = [[156.2, 169.5], [140, 150], [144.5, 155.5], [140, 150], [142.5, 153], [142.5, 153], [142.5, 153], [156, 169.1]];
+  const want = [[156.2, 169.5], [140, 150], [140, 150], [145, 155.5], [150, 161], [150, 161], [145, 155.5], [140, 150], [140, 150], [150, 161], [150, 161], [156.4, 169.6]];
   want.forEach((w, i) => w.forEach((x, e) => assert.ok(Math.abs(hz[i][e] - x) < .6, `point ${i} ear ${e}: ${hz[i][e]} wanted ${x}`))); step('tone frequencies measured per ear: ' + hz.map(x => x.map(v => v.toFixed(1)).join('/')).join(' '));
   const on = () => p.evaluate(() => !!tone), wait = v => p.waitForFunction(v => !!tone === v, v), tap = a => p.locator(`[data-act="${a}"]:visible`).first().click();
   await p.locator('.play').first().click(); assert.equal(await on(), false); await tap('tone'); await wait(true); await p.screenshot({ path: out + '/tone.png' });
