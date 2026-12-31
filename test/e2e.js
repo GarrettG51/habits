@@ -1,4 +1,4 @@
-// Drives the app in a phone-sized browser. Run: node test/e2e.js (needs playwright). Add "flow" or "looks" to run one half.
+// Drives the app in a phone-sized browser. Run: node test/e2e.js (needs playwright). Add "flow", "tones" or "looks" to run one part.
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '../docs'), out = path.join(__dirname, '../shots'); fs.mkdirSync(out, { recursive: true });
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
@@ -39,11 +39,28 @@ async function flow() {
   await p2.locator('[data-v=settings]').click(); const [dl] = await Promise.all([p2.waitForEvent('download'), p2.locator('[data-act=export]').click()]); const f = out + '/backup.json'; await dl.saveAs(f); step('backup exported');
   const before = JSON.parse(fs.readFileSync(f)); assert.equal(before.sessions.length, 6);
   fs.writeFileSync(out + '/bad.json', '{"habits":[1],"sessions":[]}');
-  await p2.setInputFiles('#restore-file', out + '/bad.json'); assert.match(await p2.locator('#sheet').innerText(), /damaged/); await p2.locator('#sheet button').click(); step('damaged backup refused');
+  await p2.setInputFiles('#restore-file', out + '/bad.json'); await p2.locator('#sheet', { hasText: 'damaged' }).waitFor(); await p2.locator('#sheet button').click(); step('damaged backup refused');
   await p2.locator('[data-v=today]').click(); await p2.locator('[data-act=habit]').first().click(); await p2.locator('[data-act=edit-habit]').click(); await p2.locator('[data-act=del-habit]').click(); await p2.locator('#sheet .danger').click(); assert.equal(await p2.locator('.habit').count(), 11);
-  await p2.setInputFiles('#restore-file', f); await p2.locator('#sheet .main').click(); await p2.waitForFunction(() => document.querySelectorAll('.habit').length === 12); assert.match(await p2.locator('.habit').first().innerText(), /36m of 30m/); step('restore brings the deleted habit and its time back');
+  await p2.setInputFiles('#restore-file', f); await p2.locator('#sheet', { hasText: 'Restore this backup' }).waitFor(); await p2.locator('#sheet .main').click(); await p2.waitForFunction(() => document.querySelectorAll('.habit').length === 12); assert.match(await p2.locator('.habit').first().innerText(), /36m of 30m/); step('restore brings the deleted habit and its time back');
   await p2.locator('[data-v=settings]').click(); await p2.locator('#undo').click(); await p2.waitForFunction(() => document.querySelectorAll('.habit').length === 11); step('restore can be undone');
   assert.deepEqual(errs, []); await b.close();
+}
+async function tones() {
+  const b = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] }), p = await (await b.newContext(opts)).newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto('file://' + path.join(__dirname, '../preview/index.html')); await p.waitForSelector('.habit');
+  // Render a 100 second session and count zero crossings per ear, so 1 second is 1% of the curve.
+  const hz = await p.evaluate(async () => {
+    const rate = 8000, c = new OfflineAudioContext(2, 100 * rate, rate), t = buildTone(c, 0, 100); t.gain.value = 1; const r = await c.startRendering();
+    const f = (ch, at) => { const d = r.getChannelData(ch); let first = 0, last = 0, n = 0; for (let i = Math.max(1, (at - .5) * rate | 0); i < Math.min(d.length, (at + .5) * rate); i++) if (d[i - 1] < 0 && d[i] >= 0) { const x = i - d[i] / (d[i] - d[i - 1]); if (!first) first = x; else n++; last = x; } return n * rate / (last - first); };
+    return [.5, 14, 24, 44, 64, 80, 92, 99.5].map(s => [f(0, s), f(1, s)]);
+  });
+  const want = [[156.2, 169.5], [140, 150], [144.5, 155.5], [140, 150], [142.5, 153], [142.5, 153], [142.5, 153], [156, 169.1]];
+  want.forEach((w, i) => w.forEach((x, e) => assert.ok(Math.abs(hz[i][e] - x) < .6, `point ${i} ear ${e}: ${hz[i][e]} wanted ${x}`))); step('tone frequencies measured per ear: ' + hz.map(x => x.map(v => v.toFixed(1)).join('/')).join(' '));
+  const on = () => p.evaluate(() => !!tone), wait = v => p.waitForFunction(v => !!tone === v, v), tap = a => p.locator(`[data-act="${a}"]:visible`).first().click();
+  await p.locator('.play').first().click(); assert.equal(await on(), false); await tap('tone'); await wait(true); await p.screenshot({ path: out + '/tone.png' });
+  await tap('pause'); await wait(false); await tap('pause'); await wait(true); await p.evaluate(() => audio.suspend()); await p.waitForTimeout(2300); await p.evaluate(() => { window.old = tone; return audio.resume(); }); await p.waitForFunction(() => tone && tone !== old); step('tone pauses, resumes and catches up after an interruption');
+  await p.evaluate(() => { S.timer.endsAt = Date.now() + 300; }); await p.waitForFunction(() => S.timer.done && !tone); step('tone stops when the session ends');
+  await tap('phase'); await p.waitForTimeout(400); assert.equal(await on(), false); step('no tone in breaks'); assert.deepEqual(errs, []); await b.close();
 }
 async function looks() {
   const b = await chromium.launch(), errs = [];
@@ -55,4 +72,4 @@ async function looks() {
   assert.deepEqual(errs, []); step('no script errors, no sideways overflow'); await b.close();
 }
 const only = process.argv[2];
-Promise.all([only !== 'looks' && flow(), only !== 'flow' && looks()]).catch(e => { console.error(e); process.exit(1); });
+Promise.all(Object.entries({ flow, tones, looks }).map(([k, f]) => (!only || only === k) && f())).catch(e => { console.error(e); process.exit(1); });

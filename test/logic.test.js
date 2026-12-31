@@ -19,6 +19,10 @@ test('series buckets add up', () => {
   eq(['day', 'week', 'month'].map(u => L.series(d, u, '2026-12-31').length), [30, 12, 12]);
   eq(L.series(d, 'month', '2026-12-31').map(x => x.secs), [30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 660]);
 });
+test('tone curve starts anywhere and stretches', () => {
+  const r = p => p.map(x => Math.round(x * 1000) / 1000); eq(r(L.toneFrom(0, 1500).map(p => p[0])), [0, 210, 360, 660, 960, 1380, 1500]); eq(r(L.toneFrom(.14, 1500)[0]), [0, 140, 150]);
+  eq(r(L.toneFrom(.5, 3000)[1]), [420, 142.5, 153]); eq(L.toneFrom(1, 1500), [[0, 156.8, 170.2]]);
+});
 test('elapsed time ignores pauses', () => { equal(L.elapsedMs({ durMs: 1000, endsAt: 500, pausedLeft: null }, 200), 700); equal(L.elapsedMs({ durMs: 1000, endsAt: 0, pausedLeft: 400 }, 9999), 600); });
 test('backup round trip, bad files refused, merge skips duplicates', () => {
   const st = { ...L.fresh(), habits: [habit()], sessions: [s('1', '2026-01-01', 30)] };

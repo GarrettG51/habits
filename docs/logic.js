@@ -11,7 +11,7 @@
 
   const fresh = () => ({
     version: 1, habits: [], sessions: [], timer: null, lastBackup: null,
-    settings: { focus: 25, break: 5, sound: true },
+    settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5 },
   });
 
   // The goal is stored with the day it took effect, so changing it doesn't rewrite history.
@@ -78,6 +78,23 @@
 
   const elapsedMs = (t, now) => t.durMs - (t.pausedLeft != null ? t.pausedLeft : Math.max(0, t.endsAt - now));
 
+  // Focus tone: [minute, left Hz, right Hz] over a 25 minute session, straight lines in between.
+  // The beat you hear is right minus left. Other session lengths stretch or squeeze the same curve.
+  const TONE = [
+    [0, 156.8, 170.2],   // 13.4 Hz beat
+    [3.5, 140, 150],     // 10 Hz, the baseline
+    [6, 144.5, 155.5],   // 11 Hz
+    [11, 140, 150],      // back to baseline
+    [16, 142.5, 153],    // up a bit: 10.5 Hz
+    [23, 142.5, 153],    // held, then back to the start
+    [25, 156.8, 170.2],
+  ];
+  // The rest of the curve from a point in the session (0 to 1): [seconds from now, left, right]
+  function toneFrom(frac, totalSecs) {
+    const m = Math.min(1, Math.max(0, frac)) * 25, i = Math.max(1, TONE.findIndex(p => p[0] >= m)), a = TONE[i - 1], b = TONE[i], r = (m - a[0]) / (b[0] - a[0]);
+    return [[0, a[1] + (b[1] - a[1]) * r, a[2] + (b[2] - a[2]) * r], ...TONE.slice(i).filter(p => p[0] > m).map(p => [(p[0] - m) / 25 * totalSecs, p[1], p[2]])];
+  }
+
   const num = (v, lo, hi, dflt) => Number.isFinite(v) && v >= lo && v <= hi ? v : dflt;
   // Turns any parsed JSON into a safe state, or throws with a message for the person.
   function clean(raw) {
@@ -100,7 +117,7 @@
       out.sessions.push({ id: s.id, habit: s.habit, day: s.day, secs: Math.round(s.secs), at: num(s.at, 0, 1e14, null), src: s.src === 'timer' ? 'timer' : 'manual' });
     }
     const c = raw.settings || {};
-    out.settings = { focus: num(c.focus, 1, 180, 25), break: num(c.break, 1, 60, 5), sound: c.sound !== false };
+    out.settings = { focus: num(c.focus, 1, 180, 25), break: num(c.break, 1, 60, 5), sound: c.sound !== false, tone: c.tone === true, toneVol: num(c.toneVol, 0, 1, .5) };
     out.lastBackup = num(raw.lastBackup, 0, 1e14, null);
     return out;
   }
@@ -109,6 +126,6 @@
     return { ...cur, habits: [...cur.habits, ...inc.habits.filter(x => !h.has(x.id))], sessions: [...cur.sessions, ...inc.sessions.filter(x => !s.has(x.id))] };
   }
 
-  const api = { COLORS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, index, met, streaks, heatLevel, series, level, elapsedMs, clean, merge };
+  const api = { COLORS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, index, met, streaks, heatLevel, series, level, toneFrom, elapsedMs, clean, merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);

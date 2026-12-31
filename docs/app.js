@@ -152,6 +152,10 @@ function settingsView() {
   <section class="block"><h2>Timer</h2>${num('set-focus', 'Focus session minutes', S.settings.focus, 180)}${num('set-break', 'Break minutes', S.settings.break, 60)}
   <div class="f"><label for="set-sound">Sound when time is up</label><input id="set-sound" type="checkbox"${S.settings.sound ? ' checked' : ''}></div>
   <p class="note" style="margin-top:12px">Applies to the next session you start. Each habit’s daily goal is separate: tap the habit, then Edit. Keep the app open to hear the sound. If you lock the phone, the time still counts and is logged when you come back.</p></section>
+  <section class="block"><h2>Focus tone</h2><p class="note" style="margin-top:6px">A low tone with a slightly different pitch in each ear, for headphones. It plays only during focus and follows a set curve across the session.</p>
+  <div class="f"><label for="set-tone">Play during focus</label><input id="set-tone" type="checkbox"${S.settings.tone ? ' checked' : ''}></div>
+  <div class="f"><label for="set-vol">Tone volume</label><input id="set-vol" type="range" min="0.05" max="1" step="0.05" value="${S.settings.toneVol ?? .5}"></div>
+  <p class="note" style="margin-top:12px">Start quiet and turn it up slowly. The volume changes live if a session is running.</p></section>
   <section class="block"><h2>Backup</h2><p class="note" style="margin-top:6px">${S.lastBackup ? `Last backup: ${dayName(L.dayKey(S.lastBackup))}.` : 'No backup yet.'} Your data lives only on this device, so save a copy to Files or iCloud Drive now and then.</p>
   <div class="btns"><button class="btn main" data-act="export">Export backup</button><button class="btn" data-act="restore">Restore from backup</button><button class="btn" data-act="undo-restore" id="undo" hidden>Undo last restore</button></div></section>
   ${arch.length ? `<section class="block"><h2>Archived habits</h2>${arch.map(h => `<div class="log"><span>${esc(h.name)}</span><span style="white-space:nowrap"><button data-act="habit" data-v="${h.id}">View</button><button data-act="archive" data-v="${h.id}">Bring back</button></span></div>`).join('')}</section>` : ''}</div>`;
@@ -182,6 +186,36 @@ function chime() {
 function unlockAudio() { // iOS only allows sound that was first switched on by a tap
   try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume().catch(() => {}); } catch { }
 }
+// Two sine waves, one per ear. Follows the clock, so it picks up the curve in the right place after a pause or a lock.
+let tone = null;
+function buildTone(ctx, frac, totalSecs) {
+  const at = ctx.currentTime, gain = ctx.createGain(), ears = ctx.createChannelMerger(2), pts = L.toneFrom(frac, totalSecs);
+  const oscs = [1, 2].map(ear => {
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(pts[0][ear], at);
+    for (const p of pts.slice(1)) o.frequency.linearRampToValueAtTime(p[ear], at + p[0]);
+    o.connect(ears, 0, ear - 1); o.start(at); return o;
+  });
+  gain.gain.value = 0; ears.connect(gain).connect(ctx.destination);
+  return { gain: gain.gain, oscs };
+}
+const toneGain = () => (S.settings.toneVol ?? .5) ** 2 * .6;
+const toneWanted = () => !!(running() && S.timer.phase === 'focus' && S.settings.tone);
+function stopTone() {
+  if (!tone) return; const { gain, oscs } = tone, now = audio.currentTime; tone = null;
+  gain.setTargetAtTime(0, now, .12); oscs.forEach(o => o.stop(now + .8));
+}
+function syncTone() {
+  const session = navigator.audioSession, type = S.timer && S.settings.tone ? 'playback' : 'auto'; // 'playback' is heard in silent mode
+  try { if (session && session.type !== type) session.type = type; } catch { }
+  if (!toneWanted()) return stopTone();
+  if (!audio || audio.state !== 'running') return;
+  const t = S.timer, key = [t.id, t.durMs, t.endsAt].join(), now = Date.now();
+  if (tone && (tone.key !== key || Math.abs((audio.currentTime - tone.at) - (now - tone.wall) / 1000) > 2)) stopTone();
+  if (!tone && t.endsAt > now) {
+    tone = { ...buildTone(audio, 1 - (t.endsAt - now) / t.durMs, t.durMs / 1000), key, at: audio.currentTime, wall: now };
+    tone.gain.setTargetAtTime(toneGain(), audio.currentTime, .5);
+  }
+}
 const running = () => S.timer && !S.timer.done && S.timer.pausedLeft == null;
 async function syncLock() {
   if (running() && document.visibilityState === 'visible') {
@@ -207,9 +241,10 @@ function logTimer(secs) {
   const lv = L.level(total(idx().all)).level; if (lv > was) { t.level = lv; }
 }
 function tick() {
+  syncTone();
   if (running() && Date.now() >= S.timer.endsAt) {
     if (S.timer.phase === 'focus') logTimer(Math.round(S.timer.durMs / 1000));
-    S.timer.done = true; ui.timerOpen = true; chime(); commit(); syncLock();
+    S.timer.done = true; ui.timerOpen = true; stopTone(); chime(); commit(); syncLock();
   } else if (S.timer) renderTimer();
 }
 function renderTimer() {
@@ -219,7 +254,7 @@ function renderTimer() {
   if (!h) { drawn = ''; return; }
   const left = t.done ? 0 : t.pausedLeft ?? Math.max(0, t.endsAt - Date.now()), focus = t.phase === 'focus', paused = t.pausedLeft != null;
   if (!mini.hidden) mini.innerHTML = `<span>${esc(h.name)}, ${t.done ? 'finished' : paused ? 'paused' : focus ? 'focus' : 'break'}</span><b>${clock(left)}</b>`;
-  const logged = S.sessions.find(s => s.id === t.id), key = [t.id, t.done, paused, lockFailed, t.level, t.durMs, logged?.secs].join();
+  const logged = S.sessions.find(s => s.id === t.id), key = [t.id, t.done, paused, lockFailed, t.level, t.durMs, logged?.secs, S.settings.tone, !!tone].join();
   if (key !== drawn) {
     drawn = key;
     const n = S.sessions.filter(s => s.src === 'timer' && s.day === today() && s.habit === h.id).length, d = idx().by[h.id].get(today()) || 0;
@@ -227,6 +262,7 @@ function renderTimer() {
     timerEl.innerHTML = `<div><h2>${esc(h.name)}</h2><p class="note">${t.done ? focus ? `${logged ? dur(logged.secs) : 'Nothing'} logged, ${dur(d)} today` : 'Break is over' : focus ? `Focus session ${n + 1} today` : 'Take a break'}</p></div>
     <div class="ring"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94"/><circle class="arc" cx="100" cy="100" r="94" pathLength="100" stroke-dasharray="100"/></svg><div><b id="left"></b>${t.done || paused ? `<span class="note">${t.done ? 'Done' : 'Paused'}</span>` : ''}</div></div>
     <p class="note">${t.level ? `You reached level ${t.level}` : t.done || paused ? '' : lockFailed ? 'Your phone may lock by itself. The time still counts.' : 'Screen stays on while this is open'}</p>
+    ${!t.done && focus ? `<button class="link" data-act="tone">${!S.settings.tone ? 'Focus tone off, turn on' : paused || tone ? 'Focus tone on, turn off' : 'Tap to resume the focus tone'}</button>` : ''}
     ${!t.done ? `<button class="link" data-act="length">${dur(t.durMs / 1000)} ${focus ? 'session' : 'break'}, change</button>` : focus && logged ? `<button class="link" data-act="edit-session" data-v="${t.id}">Stopped sooner? Adjust time</button>` : ''}
     <div class="btns">${t.done
       ? focus ? `<button class="btn main" data-act="phase" data-v="break">Take a ${S.settings.break} min break</button><button class="btn" data-act="phase" data-v="focus">Focus again</button><button class="btn" data-act="clear-timer">Done for now</button>`
@@ -347,6 +383,7 @@ const acts = {
   'del-habit': v => { const h = habitOf(v), n = S.sessions.filter(s => s.habit === v).length; ask(`Delete ${h.name}?`, `This removes the habit and its ${plural(n, 'session')} for good. Archive keeps them.`, [['Delete', () => { S.habits = S.habits.filter(x => x.id !== v); S.sessions = S.sessions.filter(s => s.habit !== v); if (S.timer?.habit === v) S.timer = null; syncLock(); commit(); }, 'danger'], ['Cancel']]); },
   'edit-session': v => editSheet(S.sessions.find(s => s.id === v)),
   length: () => lengthSheet(),
+  tone: () => { if (!(S.settings.tone && running() && !tone)) S.settings.tone = !S.settings.tone; save(); },
   discard: () => { closeSheet(); endTimer(0); },
   'del-session': v => { if (sheet.open) closeSheet(); const i = S.sessions.findIndex(s => s.id === v), s = S.sessions[i]; if (!s) return; drawn = ''; S.sessions.splice(i, 1); ui.keep = true; commit(); toast('Session deleted', 'Undo', () => { if (habitOf(s.habit)) { S.sessions.push(s); commit(); } }); },
   start: v => { const t = S.timer; if (t && !t.done) { ui.timerOpen = true; if (t.habit !== v) toast('End this session first'); return render(); } begin(v, 'focus'); },
@@ -359,7 +396,7 @@ const acts = {
   export: exportBackup, restore: () => $('#restore-file').click(),
   'undo-restore': async () => { const old = await store.get('before-restore'); if (!old) return; await store.put('before-restore', S); S = old; await save(); syncLock(); go({ tab: 'today', habit: null }); toast('Restore undone'); },
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.v, b); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.v, b); if (toneWanted()) unlockAudio(); syncTone(); renderTimer(); });
 // Saved on every keystroke: on iPhone, tapping a button doesn't end editing, so 'change' may never fire.
 const MAX = { focus: 180, break: 60 };
 function setLength(k, value) {
@@ -368,10 +405,12 @@ function setLength(k, value) {
   return true;
 }
 document.addEventListener('input', e => { if (e.target.id === 'set-focus' || e.target.id === 'set-break') setLength(e.target.id.slice(4), e.target.value); });
+document.addEventListener('input', e => { if (e.target.id === 'set-vol') { S.settings.toneVol = +e.target.value; tone?.gain.setTargetAtTime(toneGain(), audio.currentTime, .05); save(); } });
 document.addEventListener('change', e => {
   const { id, value, checked } = e.target;
   if (id === 'range') { ui.range = value; ui.cell = null; render(); }
   if (id === 'set-focus' || id === 'set-break') { if (!setLength(id.slice(4), value)) toast(`Pick 1 to ${MAX[id.slice(4)]} minutes`); e.target.value = S.settings[id.slice(4)]; }
+  if (id === 'set-tone') { S.settings.tone = checked; save(); if (toneWanted()) unlockAudio(); syncTone(); }
   if (id === 'set-sound') { S.settings.sound = checked; save(); }
 });
 
