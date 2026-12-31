@@ -1,6 +1,6 @@
 // Keeps the whole app on the phone so it opens with no connection.
 // Change VERSION with every release: that is what makes phones fetch the new files.
-const VERSION = 'habits-v7';
+const VERSION = 'habits-v8';
 const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));

@@ -22,7 +22,7 @@ function PREVIEW() {
 }
 let h = r('index.html')
   .replace(/<title>.*<\/title>/, '<title>Habits app preview</title>\n<meta name="claude:search" content="A working preview of a phone habit tracker and Pomodoro focus timer, filled with sample data. Start timers, tap days on GitHub-style heatmaps, and browse weekly trends, streaks and levels. Red header with a white heatmap.">')
-  .replace(/<link rel=.*>\n/g, '').replace(/<meta name="(apple|mobile|description).*>\n/g, '')
+  .replace(/<link rel=.*>\n/g, '').replace(/<script>try .*<\/script>\n/, '').replace(/<meta name="(apple|mobile|description).*>\n/g, '')
   .replace('</head>', () => `<style>${r('style.css')}</style>\n</head>`)
   .replace('<script src="logic.js"></script>', () => `<script>${r('logic.js')}</script>\n<script>window.PREVIEW = ${PREVIEW};</script>`)
   .replace('<script src="app.js"></script>', () => `<script>${r('app.js')}</script>`);

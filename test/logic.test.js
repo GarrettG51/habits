@@ -57,6 +57,7 @@ test('series buckets add up', () => {
   eq(['day', 'week', 'month'].map(u => L.series(d, u, '2026-12-31').length), [30, 12, 12]);
   eq(L.series(d, 'month', '2026-12-31').map(x => x.secs), [30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 660]);
 });
+test('themes in backups', () => { const f = { ...L.fresh(), settings: { look: 'sage' } }; equal(L.clean(f).settings.look, 'sage'); f.settings.look = '"x'; equal(L.clean(f).settings.look, 'classic'); });
 test('tone curve starts anywhere and stretches', () => {
   const r = p => p.map(x => Math.round(x * 1000) / 1000); eq(r(L.toneFrom(0, 1500).map(p => p[0])), [0, 210, 360, 420, 660, 720, 960, 1020, 1380, 1500]); eq(r(L.toneFrom(.14, 1500)[0]), [0, 140, 150]);
   eq(r(L.toneFrom(.5, 3000)[1]), [420, 140, 150]); eq(L.toneFrom(1, 1500), [[0, 156.8, 170.2]]);

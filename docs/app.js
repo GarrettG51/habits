@@ -155,7 +155,7 @@ function trendsView() {
   let before = 0; for (let i = 0; i <= L.toDate(t).getDay(); i++) before += all.get(L.addDays(w[10].from, i)) || 0;
   const diff = now - before, checks = S.habits.filter(h => isCheck(h) && !h.archived).map(h => ({ h, ...L.recent(track(h), t, 30) })).sort((a, b) => b.hit / (b.all || 1) - a.hit / (a.all || 1)), ranked = [...S.habits, ...S.projects].map(h => ({ h, s: total(idx().by[h.id]) })).filter(x => x.s).sort((a, b) => b.s - a.s);
   return `<header class="field"><div class="wrap"><div class="row"><p>Habits and projects</p></div><h1>${dur(sum)} focused</h1><p>${plural(S.sessions.length, 'session')} over ${plural(all.size, 'day')}</p></div></header>
-  <div class="wrap" style="--c:var(--field)">
+  <div class="wrap" style="--c:var(--accent)">
   <section class="block"><div class="level"><div class="n">${lv.level}</div><div><b>Level ${lv.level}</b><div class="meter"><i style="width:${lv.into / lv.need * 100}%"></i></div><span class="note">${dur((lv.need - lv.into) * 60)} of focus to level ${lv.level + 1}</span></div></div></section>
   <section class="block tiles">${tile(dur(now), 'this week')}${tile(`${diff < 0 ? '−' : '+'}${dur(Math.abs(diff))}`, 'vs last week by this day')}${tile(dur(all.size ? sum / all.size : 0), 'average on active days')}${tile(dur(Math.max(0, ...all.values())), 'best day')}</section>
   <section class="block">${chart(all)}</section><section class="block">${heatmap(all)}</section>
@@ -243,6 +243,7 @@ function taskSheet(t, quad) {
 function settingsView() {
   const arch = S.habits.filter(h => h.archived), num = (id, l, v, max) => `<div class="f"><label for="${id}">${l}</label><input id="${id}" type="number" inputmode="numeric" min="1" max="${max}" value="${v}"></div>`;
   return `<header class="field"><div class="wrap"><div class="row"><p>Timer, backup and data</p></div><h1>Settings</h1></div></header><div class="wrap">
+  <section class="block"><h2>Theme</h2><div class="looks">${Object.entries(LOOK).map(([k, n]) => `<label data-look="${k}"><input type="radio" name="look" value="${k}"${(S.settings.look || 'classic') === k ? ' checked' : ''}><b>${n}</b><span>${[1, 5, 2, '', 0, 6, '', 3, '', 0, 4, 7, 5, '', 2, 1].map(c => `<i${c === '' ? '' : ` style="background:var(--c${c})"`}></i>`).join('')}</span></label>`).join('')}</div></section>
   <section class="block"><h2>Timer</h2>${num('set-focus', 'Focus session minutes', S.settings.focus, 180)}${num('set-break', 'Break minutes', S.settings.break, 60)}
   <div class="f"><label for="set-sound">Sound when time is up</label><input id="set-sound" type="checkbox"${S.settings.sound ? ' checked' : ''}></div>
   <p class="note" style="margin-top:12px">Applies to the next session you start. Each habit’s daily goal is separate: tap the habit, then Edit. Keep the app open to hear the sound. If you lock the phone, the time still counts and is logged when you come back.</p></section>
@@ -254,7 +255,15 @@ function settingsView() {
   <div class="btns"><button class="btn main" data-act="export">Export backup</button><button class="btn" data-act="restore">Restore from backup</button><button class="btn" data-act="undo-restore" id="undo" hidden>Undo last restore</button></div></section>
   ${arch.length ? `<section class="block"><h2>Archived habits</h2>${arch.map(h => `<div class="log"><span>${esc(h.name)}</span><span style="white-space:nowrap"><button data-act="habit" data-v="${h.id}">View</button><button data-act="archive" data-v="${h.id}">Bring back</button></span></div>`).join('')}</section>` : ''}</div>`;
 }
+const LOOK = { classic: 'Tomato', sand: 'Sand', rosewood: 'Rosewood', sage: 'Sage', lake: 'Lake', forest: 'Night forest' };
+function applyLook() {
+  const root = document.documentElement, look = LOOK[S.settings.look] ? S.settings.look : 'classic';
+  if (root.dataset.look !== look) root.dataset.look = look;
+  try { localStorage.setItem('habits-look', look); } catch { } // read before the first paint, so the app opens in the right colors
+  const m = $('meta[name=theme-color]'); if (m) m.content = getComputedStyle($('#statusbar')).backgroundColor;
+}
 function render() {
+  applyLook();
   const h = ui.habit && habitOf(ui.habit); if (ui.habit && !h) ui.habit = null;
   const pr = ui.project && projectOf(ui.project); if (ui.project && !pr) ui.project = null;
   const old = $('#heatscroll')?.scrollLeft;
@@ -559,6 +568,7 @@ document.addEventListener('change', e => {
   const { id, value, checked } = e.target;
   if (id === 'range') { ui.range = value; ui.cell = null; render(); }
   if (id === 'set-focus' || id === 'set-break') { if (!setLength(id.slice(4), value)) toast(`Pick 1 to ${MAX[id.slice(4)]} minutes`); e.target.value = S.settings[id.slice(4)]; }
+  if (e.target.name === 'look') { S.settings.look = value; save(); applyLook(); }
   if (id === 'set-tone') { S.settings.tone = checked; save(); if (toneWanted()) unlockAudio(); syncTone(); }
   if (id === 'set-sound') { S.settings.sound = checked; save(); }
 });

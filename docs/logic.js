@@ -1,6 +1,6 @@
 // Pure data logic: no DOM, no storage. Used by app.js and by test/logic.test.js.
 (function (root) {
-  const COLORS = 8;
+  const COLORS = 8, LOOKS = ['classic', 'sand', 'rosewood', 'sage', 'lake', 'forest'];
   const p2 = n => String(n).padStart(2, '0');
   // Days are local-calendar strings (YYYY-MM-DD), so travel or DST never moves old entries.
   const dayKey = d => { d = new Date(d); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
@@ -11,7 +11,7 @@
 
   const fresh = () => ({
     version: 4, habits: [], projects: [], sessions: [], checks: [], tasks: [], taskLog: [], timer: null, lastBackup: null,
-    settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5 },
+    settings: { focus: 25, break: 5, sound: true, tone: false, toneVol: .5, look: 'classic' },
   });
 
   // Saves from before check-offs and tasks (version 1) schedules (version 2) or projects (version 3) lack the newer fields.
@@ -198,7 +198,7 @@
       if (!lids.has(l.id)) { lids.add(l.id); out.taskLog.push({ id: l.id, task: l.task, day: l.day, due: isDay(l.due) ? l.due : null }); }
     }
     const c = raw.settings || {};
-    out.settings = { focus: num(c.focus, 1, 180, 25), break: num(c.break, 1, 60, 5), sound: c.sound !== false, tone: c.tone === true, toneVol: num(c.toneVol, 0, 1, .5) };
+    out.settings = { focus: num(c.focus, 1, 180, 25), break: num(c.break, 1, 60, 5), sound: c.sound !== false, tone: c.tone === true, toneVol: num(c.toneVol, 0, 1, .5), look: LOOKS.includes(c.look) ? c.look : 'classic' };
     out.lastBackup = num(raw.lastBackup, 0, 1e14, null);
     return out;
   }
@@ -210,6 +210,6 @@
     return out;
   }
 
-  const api = { COLORS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, upgrade, index, met, metDays, nextDue, completeTask, undoTask, planOn, setPlan, offWeekday, track, isOff, recent, heatLevel, series, level, toneFrom, elapsedMs, clean, merge };
+  const api = { COLORS, LOOKS, dayKey, toDate, addDays, weekStart, isDay, fresh, goalOn, setGoal, upgrade, index, met, metDays, nextDue, completeTask, undoTask, planOn, setPlan, offWeekday, track, isOff, recent, heatLevel, series, level, toneFrom, elapsedMs, clean, merge };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Logic = api;
 })(this);

@@ -1,4 +1,4 @@
-// Drives the app in a phone-sized browser. Run: node test/e2e.js (needs playwright). Add "flow", "tasks", "projects", "tones" or "looks" to run one part.
+// Drives the app in a phone-sized browser. Run: node test/e2e.js (needs playwright). Add "flow", "tasks", "projects", "themes", "tones" or "looks" to run one part.
 const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '../docs'), out = path.join(__dirname, '../shots'); fs.mkdirSync(out, { recursive: true });
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
@@ -96,6 +96,34 @@ async function projects() {
   await act('edit-project'); await act('del-project'); await p.locator('#sheet .danger').click(); assert.match(await view(), /Add your first project/); assert.equal(await p.evaluate(() => S.sessions.length), 1); step('deleting a project leaves habits alone');
   assert.deepEqual(errs, []); await b.close(); s3.closeAllConnections(); s3.close();
 }
+async function themes() {
+  const b = await chromium.launch(), errs = [], bad = [];
+  await Promise.all(['light', 'dark'].map(async scheme => {
+    const q = await (await b.newContext({ ...opts, colorScheme: scheme })).newPage(); q.on('pageerror', e => errs.push(e.message)); q.setDefaultTimeout(8000);
+    await q.goto('file://' + path.join(__dirname, '../preview/index.html')); await q.waitForSelector('.habit'); await q.locator('[data-v=settings]').click(); await q.screenshot({ path: `${out}/${scheme}-picker.png` });
+    for (const look of ['classic', 'sand', 'rosewood', 'sage', 'lake', 'forest']) {
+      await q.locator('[data-v=settings]').click(); await q.locator(`.looks [data-look=${look}]`).click(); assert.equal(await q.evaluate(() => document.documentElement.dataset.look), look);
+      bad.push(...(await q.evaluate(() => {
+        const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), probe = document.createElement('i');
+        const rgb = (v, host) => { host.append(probe); probe.style.color = `var(--${v})`; cv.fillStyle = v[0] === '#' ? v : getComputedStyle(probe).color; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const lum = c => c.map(x => (x /= 255) <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4).reduce((s, x, i) => s + x * [.2126, .7152, .0722][i], 0);
+        const night = document.querySelector('#timer'), out = [], need = (a, c, min, host = document.body) => { const [x, y] = [lum(rgb(a, host)), lum(rgb(c, host))].sort((m, n) => n - m), r = (x + .05) / (y + .05); if (r < min) out.push(`${a} on ${c} ${r.toFixed(2)} < ${min}`); };
+        for (const g of ['bg', 'card']) { need('ink', g, 7); need('dim', g, 4.5); need('danger', g, 4.5); }
+        need('#ffffff', 'field', 4.5); need('onfield', 'field', 4.5); need('onpress', 'press', 7); need('accent', 'bg', 3); need('empty', 'bg', 1.14);
+        need('nightink', 'night', 7, night); need('nightdim', 'night', 4.5, night); need('nightink', 'night2', 4.5, night);
+        const muted = document.documentElement.dataset.look !== 'classic';
+        for (let i = 0; i < 8; i++) { need('c' + i, 'night', 3, night); need('glyph', 'c' + i, 3); if (muted) need('c' + i, 'bg', 3); }
+        probe.remove(); return out;
+      })).map(x => `${look} ${scheme}: ${x}`));
+      if (scheme === 'light') { await q.locator('[data-act=tab][data-v=today]').click(); await q.screenshot({ path: `${out}/look-${look}.png` }); await q.locator('[data-act=habit]').first().click(); await q.screenshot({ path: `${out}/look-${look}-habit.png` }); }
+    }
+  }));
+  assert.deepEqual(bad, []); step('every theme readable: text, charts, buttons and timer');
+  const s4 = http.createServer(srv.listeners('request')[0]); await new Promise(r => s4.listen(8126, r));
+  const p = await (await b.newContext(opts)).newPage(); p.on('pageerror', e => errs.push(e.message)); await p.goto('http://localhost:8126/app/'); await p.waitForSelector('.btn'); assert.equal(await p.evaluate(() => document.documentElement.dataset.look), 'classic');
+  await p.locator('[data-v=settings]').click(); await p.locator('.looks [data-look=rosewood]').click(); await p.evaluate(() => store.queue); await p.reload(); await p.waitForSelector('.btn'); assert.equal(await p.evaluate(() => S.settings.look + getComputedStyle(document.body).backgroundColor), 'rosewoodrgb(236, 211, 209)'); step('theme is remembered');
+  assert.deepEqual(errs, []); await b.close(); s4.closeAllConnections(); s4.close();
+}
 async function tones() {
   const b = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] }), p = await (await b.newContext(opts)).newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + path.join(__dirname, '../preview/index.html')); await p.waitForSelector('.habit');
@@ -123,4 +151,4 @@ async function looks() {
   assert.deepEqual(errs, []); step('no script errors, no sideways overflow'); await b.close();
 }
 const only = process.argv[2];
-Promise.all(Object.entries({ flow, tasks, projects, tones, looks }).map(([k, f]) => (!only || only === k) && f())).catch(e => { console.error(e); process.exit(1); });
+Promise.all(Object.entries({ flow, tasks, projects, themes, tones, looks }).map(([k, f]) => (!only || only === k) && f())).catch(e => { console.error(e); process.exit(1); });
