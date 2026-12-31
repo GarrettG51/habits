@@ -1,0 +1,345 @@
+'use strict';
+const L = Logic, $ = s => document.querySelector(s), view = $('#view'), sheet = $('#sheet'), timerEl = $('#timer');
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+const today = () => L.dayKey(Date.now());
+
+/* ---------- storage: one IndexedDB record, written on every change ---------- */
+const store = {
+  db: null, broken: false, queue: Promise.resolve(),
+  open() {
+    return new Promise((ok, no) => {
+      const r = indexedDB.open('habits-app', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => { this.db = r.result; this.db.onclose = () => this.db = null; ok(); };
+      r.onerror = () => no(r.error);
+    });
+  },
+  async run(mode, fn) {
+    for (let i = 0; ; i++) try {
+      if (!this.db) await this.open();
+      return await new Promise((ok, no) => {
+        const t = this.db.transaction('kv', mode), q = fn(t.objectStore('kv'));
+        t.oncomplete = () => ok(q.result); t.onabort = t.onerror = () => no(t.error);
+      });
+    } catch (e) { this.db = null; if (i) throw e; } // iOS can drop the connection in the background: reopen once
+  },
+  get(k) { return this.run('readonly', s => s.get(k)); },
+  put(k, v) {
+    const copy = JSON.parse(JSON.stringify(v));
+    return this.queue = this.queue.then(() => this.run('readwrite', s => s.put(copy, k))).then(() => { this.broken = false; }, () => {
+      if (!this.broken && !window.PREVIEW) toast('Couldn’t save on this device. Export a backup from Settings.');
+      this.broken = true;
+    });
+  },
+};
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('habits-app') : null;
+
+let S = L.fresh(), ix = null;
+let ui = { tab: 'today', habit: null, unit: 'week', range: 'last', bar: null, cell: null, timerOpen: false };
+const idx = () => ix || (ix = L.index(S));
+function save() { ix = null; return store.put('state', S).then(() => channel?.postMessage('changed')); }
+function commit() { const p = save(); render(); return p; }
+if (channel) channel.onmessage = async () => { const s = await store.get('state').catch(() => null); if (s) { S = s; ix = null; if (!sheet.open) render(); } };
+
+/* ---------- words ---------- */
+const dur = secs => { const m = Math.floor(secs / 60), h = Math.floor(m / 60); return h ? (m % 60 ? `${h}h ${m % 60}m` : `${h}h`) : `${m}m`; };
+const clock = ms => { const s = Math.ceil(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const fmt = (k, o) => L.toDate(k).toLocaleDateString(undefined, o);
+const dayName = k => k === today() ? 'Today' : k === L.addDays(today(), -1) ? 'Yesterday' : fmt(k, { weekday: 'short', month: 'short', day: 'numeric', ...(k.slice(0, 4) !== today().slice(0, 4) && { year: 'numeric' }) });
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+const total = days => { let t = 0; for (const v of days.values()) t += v; return t; };
+const habitOf = id => S.habits.find(h => h.id === id);
+const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v19a1 1 0 0 0 1.5.86l16-9.5a1 1 0 0 0 0-1.72l-16-9.5A1 1 0 0 0 5 2.5z"/></svg>';
+const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zm1.5 11.6 4 3-1.8 2.4-5.2-3.9V5.5h3z"/></svg>';
+
+let toastT;
+function toast(msg, label, fn) {
+  const t = $('#toast'); t.textContent = msg;
+  if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { t.classList.remove('on'); fn(); }; t.append(b); }
+  t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), label ? 9000 : 3500);
+}
+
+/* ---------- pictures ---------- */
+const allLevel = secs => { const m = secs / 60; return !secs ? 0 : m < 30 ? 1 : m < 60 ? 2 : m < 120 ? 3 : 4; };
+function heroGraph() {
+  const W = 22, t = today(), start = L.addDays(L.weekStart(t), -7 * (W - 1)); let r = '';
+  for (let k = start, i = 0; k <= t; k = L.addDays(k, 1), i++)
+    r += `<rect class="l${allLevel(idx().all.get(k) || 0)}" x="${Math.floor(i / 7) * 16}" y="${i % 7 * 16}" width="13" height="13" rx="3.5"/>`;
+  return `<svg class="herograph" viewBox="0 0 ${W * 16 - 3} 109" role="img" aria-label="Focus on each day of the last ${W} weeks">${r}</svg>`;
+}
+function heatmap(days, h) {
+  const t = today(), y = ui.range, last = y === 'last';
+  const from = last ? L.addDays(L.weekStart(t), -52 * 7) : `${y}-01-01`, to = last ? t : `${y}-12-31`, start = L.weekStart(from);
+  let r = '', months = '', prev = '', col = 0, i = 0, lastX = -99;
+  for (let k = start; k <= to; k = L.addDays(k, 1), i++) {
+    col = Math.floor(i / 7);
+    if (k < from) continue;
+    if (k.slice(0, 7) !== prev && (i % 7 === 0 || !last && k === from)) {
+      prev = k.slice(0, 7);
+      if (col * 15 - lastX > 28) { months += `<text x="${col * 15}" y="11">${fmt(k, { month: 'short' })}</text>`; lastX = col * 15; }
+    }
+    const s = days.get(k) || 0;
+    r += `<rect data-act="cell" data-k="${k}" class="l${h ? L.heatLevel(s, L.goalOn(h, k)) : allLevel(s)}${ui.cell === k ? ' sel' : ''}" x="${col * 15 + 1}" y="${18 + i % 7 * 15}" width="12" height="12" rx="3"/>`;
+  }
+  const years = new Set([t.slice(0, 4)]); for (const k of days.keys()) years.add(k.slice(0, 4));
+  let inRange = 0, active = 0; for (const [k, v] of days) if (k >= from && k <= to) { inRange += v; active++; }
+  const c = ui.cell, s = c && (days.get(c) || 0);
+  const read = c ? `${dayName(c)}: ${s ? dur(s) : 'nothing logged'}${h ? `, goal ${dur(L.goalOn(h, c) * 60)}` : ''}` : `${dur(inRange)} over ${plural(active, 'day')}`;
+  return `<div class="head"><h2>Heatmap</h2><select id="range" aria-label="Heatmap period"><option value="last">Last 12 months</option>${[...years].sort().reverse().map(v => `<option${v === y ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
+  <div class="heat"><div class="days">${['Mon', 'Wed', 'Fri'].map((d, n) => `<span style="top:${18 + (n * 2 + 1) * 15}px">${d}</span>`).join('')}</div>
+  <div class="scroll" id="heatscroll" tabindex="0" aria-label="Daily heatmap, ${esc(read)}"><svg width="${(col + 1) * 15 + 2}" height="124">${months}${r}</svg></div></div>
+  <p class="read" id="read">${read}</p>
+  <div class="key">${h ? '<i class="l1"></i><i class="l2"></i><span>Under goal</span><i class="l3"></i><span>Goal met</span><i class="l4"></i><span>Double</span>' : '<i class="l1"></i><span>Under 30m</span><i class="l2"></i><span>30m</span><i class="l3"></i><span>1h</span><i class="l4"></i><span>2h or more</span>'}</div>`;
+}
+const STEPS = [10, 20, 30, 60, 120, 240, 360, 480, 600, 960, 1200, 1800, 2400, 3600, 4800, 6000, 9600, 12000, 24000, 45000];
+const UNIT = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
+function chart(days) {
+  const data = L.series(days, ui.unit, today()), top = STEPS.find(s => s * 60 >= Math.max(...data.map(d => d.secs))) || 45000;
+  const sel = ui.bar ?? data.length - 1, d = data[sel];
+  const name = b => ui.unit === 'day' ? dayName(b.from) : ui.unit === 'month' ? fmt(b.from, { month: 'long', year: 'numeric' }) : b.to >= today() ? 'This week' : `Week of ${fmt(b.from, { month: 'short', day: 'numeric' })}`;
+  const x = b => fmt(b.from, ui.unit === 'month' ? { month: 'short' } : { month: 'short', day: 'numeric' });
+  return `<div class="head"><h2>Trend</h2><div class="seg">${Object.entries(UNIT).map(([k, v]) => `<button data-act="unit" data-v="${k}" aria-pressed="${ui.unit === k}">${v}</button>`).join('')}</div></div>
+  <p class="read">${name(d)}: ${dur(d.secs)}</p>
+  <div class="bars"><div class="plot"><div class="g" style="bottom:100%"></div><div class="g" style="bottom:50%"></div>${data.map((b, i) => `<button data-act="bar" data-v="${i}" aria-pressed="${i === sel}" aria-label="${name(b)}: ${dur(b.secs)}"><i style="height:${b.secs ? Math.max(1.5, b.secs / 60 / top * 100) : 0}%"></i></button>`).join('')}</div>
+  <div class="ax"><span style="bottom:100%">${dur(top * 60)}</span><span style="bottom:50%">${dur(top * 30)}</span><span style="bottom:0">0</span></div></div>
+  <div class="xl"><span>${x(data[0])}</span><span>${x(data[Math.floor(data.length / 2)])}</span><span>${x(data[data.length - 1])}</span></div>`;
+}
+const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+
+/* ---------- screens ---------- */
+const isPhoneBrowser = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone && !window.PREVIEW;
+function todayView() {
+  const t = today(), hs = S.habits.filter(h => !h.archived), done = hs.filter(h => L.met(h, idx().by[h.id], t)).length, secs = idx().all.get(t) || 0;
+  const stale = S.sessions.length > 20 && (!S.lastBackup || Date.now() - S.lastBackup > 30 * 864e5);
+  return `<header class="field"><div class="wrap"><div class="row"><p>${fmt(t, { weekday: 'long', month: 'long', day: 'numeric' })}</p><button data-act="edit-habit">Add habit</button></div>
+  <h1>${secs ? `${dur(secs)} focused` : 'Ready to focus'}</h1>${hs.length ? `<p>${done} of ${plural(hs.length, 'goal')} met today</p>` : ''}${heroGraph()}</div></header>
+  <div class="wrap">${window.PREVIEW ? '<p class="note" style="margin-top:14px">Preview with sample data. Tap anything.</p>' : ''}${isPhoneBrowser ? '<div class="banner"><b>Add this to your Home Screen first</b>Tap Share, then Add to Home Screen, and use it from there. Habits you add in the browser may not carry over to the Home Screen app.</div>' : ''}
+  ${stale && !window.PREVIEW ? `<div class="banner"><b>${S.lastBackup ? 'It’s been a while since your last backup' : 'You haven’t backed up yet'}</b>Your history lives only on this phone.<div class="btns"><button class="btn main" data-act="export">Export backup</button></div></div>` : ''}
+  ${hs.map(h => { const s = idx().by[h.id].get(t) || 0, g = L.goalOn(h, t), st = L.streaks(h, idx().by[h.id], t).current, on = S.timer?.habit === h.id;
+    return `<div class="habit" style="--c:var(--c${h.color})"><button class="open" data-act="habit" data-v="${h.id}"><div class="name">${esc(h.name)}</div><div class="sub"><span>${dur(s)} of ${dur(g * 60)}</span><span>${s >= g * 60 ? 'Goal met' : ''}${s >= g * 60 && st > 1 ? ', ' : ''}${st > 1 ? `${st} day streak` : ''}</span></div><div class="meter"><i style="width:${Math.min(100, s / g / .6)}%"></i></div></button>
+    <button class="play${on ? ' on' : ''}" data-act="start" data-v="${h.id}" aria-label="${on ? 'Open' : 'Start'} timer for ${esc(h.name)}">${on ? CLOCK : PLAY}</button></div>`; }).join('')
+    || '<section class="block"><h2>Add your first habit</h2><p class="note" style="margin-top:6px">Give it a name and a daily minute goal. Then tap its play button to start a focus session.</p><div class="btns"><button class="btn main" data-act="edit-habit">Add habit</button></div></section>'}</div>`;
+}
+function habitView(h) {
+  const t = today(), days = idx().by[h.id], st = L.streaks(h, days, t), all = total(days);
+  let hit = 0; for (let i = 0; i < 30; i++) if (L.met(h, days, L.addDays(t, -i))) hit++;
+  const log = S.sessions.filter(s => s.habit === h.id).sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : (b.at || 0) - (a.at || 0)), n = ui.more ? 200 : 8;
+  return `<header class="field"><div class="wrap"><div class="row"><button data-act="back">Back</button><button data-act="edit-habit" data-v="${h.id}">Edit</button></div><h1>${esc(h.name)}</h1><p>${dur(days.get(t) || 0)} today, goal ${dur(L.goalOn(h, t) * 60)}${h.archived ? ', archived' : ''}</p></div></header>
+  <div class="wrap" style="--c:var(--c${h.color})">
+  <div class="btns" style="grid-template-columns:1fr 1fr"><button class="btn main" data-act="start" data-v="${h.id}">${S.timer?.habit === h.id ? 'Open timer' : 'Start focus'}</button><button class="btn" data-act="log" data-v="${h.id}">Add time</button></div>
+  <section class="block">${heatmap(days, h)}</section>
+  <section class="block tiles">${tile(dur(all), 'total focus')}${tile(plural(st.current, 'day'), 'current streak')}${tile(plural(st.best, 'day'), 'best streak')}${tile(`${hit} of 30`, 'days on goal lately')}</section>
+  <section class="block">${chart(days)}</section>
+  <section class="block"><h2>History</h2>${log.slice(0, n).map(s => `<div class="log"><span>${dur(s.secs)}<span>${dayName(s.day)}${s.src === 'timer' && s.at ? `, ${new Date(s.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ', added by hand'}</span></span><button data-act="del-session" data-v="${s.id}" aria-label="Delete ${dur(s.secs)} on ${dayName(s.day)}">Delete</button></div>`).join('') || '<p class="note" style="margin-top:6px">Sessions show up here as you log them.</p>'}
+  ${log.length > n && !ui.more ? '<div class="btns"><button class="btn" data-act="more">Show more</button></div>' : ''}</section></div>`;
+}
+function trendsView() {
+  const t = today(), all = idx().all, sum = total(all), lv = L.level(sum), w = L.series(all, 'week', t), now = w[11].secs;
+  // Compare with the same number of days last week, so a Monday isn't measured against a full week.
+  let before = 0; for (let i = 0; i <= L.toDate(t).getDay(); i++) before += all.get(L.addDays(w[10].from, i)) || 0;
+  const diff = now - before, ranked = S.habits.map(h => ({ h, s: total(idx().by[h.id]) })).filter(x => x.s).sort((a, b) => b.s - a.s);
+  return `<header class="field"><div class="wrap"><div class="row"><p>All habits</p></div><h1>${dur(sum)} focused</h1><p>${plural(S.sessions.length, 'session')} over ${plural(all.size, 'day')}</p></div></header>
+  <div class="wrap" style="--c:var(--field)">
+  <section class="block"><div class="level"><div class="n">${lv.level}</div><div><b>Level ${lv.level}</b><div class="meter"><i style="width:${lv.into / lv.need * 100}%"></i></div><span class="note">${dur((lv.need - lv.into) * 60)} of focus to level ${lv.level + 1}</span></div></div></section>
+  <section class="block tiles">${tile(dur(now), 'this week')}${tile(`${diff < 0 ? '−' : '+'}${dur(Math.abs(diff))}`, 'vs last week by this day')}${tile(dur(all.size ? sum / all.size : 0), 'average on active days')}${tile(dur(Math.max(0, ...all.values())), 'best day')}</section>
+  <section class="block">${chart(all)}</section><section class="block">${heatmap(all)}</section>
+  <section class="block"><h2>Where your time goes</h2>${ranked.map(x => `<button class="rank" data-act="habit" data-v="${x.h.id}" style="--c:var(--c${x.h.color})"><div><span>${esc(x.h.name)}</span><span>${dur(x.s)}</span></div><div class="meter"><i style="width:${x.s / ranked[0].s * 100}%"></i></div></button>`).join('') || '<p class="note" style="margin-top:6px">Finish a session to see this fill in.</p>'}</section></div>`;
+}
+function settingsView() {
+  const arch = S.habits.filter(h => h.archived), num = (id, l, v, max) => `<div class="f"><label for="${id}">${l}</label><input id="${id}" type="number" inputmode="numeric" min="1" max="${max}" value="${v}"></div>`;
+  return `<header class="field"><div class="wrap"><div class="row"><p>Timer, backup and data</p></div><h1>Settings</h1></div></header><div class="wrap">
+  <section class="block"><h2>Timer</h2>${num('set-focus', 'Focus minutes', S.settings.focus, 180)}${num('set-break', 'Break minutes', S.settings.break, 60)}
+  <div class="f"><label for="set-sound">Sound when time is up</label><input id="set-sound" type="checkbox"${S.settings.sound ? ' checked' : ''}></div>
+  <p class="note" style="margin-top:12px">Keep the app open to hear the sound. If you lock the phone, the time still counts and is logged when you come back.</p></section>
+  <section class="block"><h2>Backup</h2><p class="note" style="margin-top:6px">${S.lastBackup ? `Last backup: ${dayName(L.dayKey(S.lastBackup))}.` : 'No backup yet.'} Your data lives only on this device, so save a copy to Files or iCloud Drive now and then.</p>
+  <div class="btns"><button class="btn main" data-act="export">Export backup</button><button class="btn" data-act="restore">Restore from backup</button><button class="btn" data-act="undo-restore" id="undo" hidden>Undo last restore</button></div></section>
+  ${arch.length ? `<section class="block"><h2>Archived habits</h2>${arch.map(h => `<div class="log"><span>${esc(h.name)}</span><span style="white-space:nowrap"><button data-act="habit" data-v="${h.id}">View</button><button data-act="archive" data-v="${h.id}">Bring back</button></span></div>`).join('')}</section>` : ''}</div>`;
+}
+function render() {
+  const h = ui.habit && habitOf(ui.habit); if (ui.habit && !h) ui.habit = null;
+  const old = $('#heatscroll')?.scrollLeft;
+  view.innerHTML = h ? habitView(h) : { today: todayView, trends: trendsView, settings: settingsView }[ui.tab]();
+  document.querySelectorAll('#tabs button').forEach(b => b.dataset.v === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  const hs = $('#heatscroll'); if (hs) hs.scrollLeft = ui.keep && old != null ? old : ui.range === 'last' || ui.range === today().slice(0, 4) && L.toDate(today()).getMonth() > 5 ? 9999 : 0;
+  ui.keep = false;
+  if ($('#undo')) store.get('before-restore').then(v => { if (v && $('#undo')) $('#undo').hidden = false; }, () => {});
+  renderTimer();
+}
+function go(o) { Object.assign(ui, { bar: null, cell: null, range: 'last', more: false }, o); render(); scrollTo(0, 0); }
+
+/* ---------- timer: runs on clock time, so a locked phone can't make it drift ---------- */
+let audio, lock = null, lockFailed = false, drawn = '';
+function chime() {
+  if (!S.settings.sound || !audio) return;
+  const play = () => [0, .22, .44, 1.1, 1.32, 1.54].forEach((t, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime + t;
+    o.frequency.value = [660, 880, 1100][i % 3]; g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.5, at + .02); g.gain.exponentialRampToValueAtTime(.0001, at + .5);
+    o.connect(g).connect(audio.destination); o.start(at); o.stop(at + .55);
+  });
+  audio.state === 'running' ? play() : audio.resume().then(play, () => {});
+}
+function unlockAudio() { // iOS only allows sound that was first switched on by a tap
+  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume().catch(() => {}); } catch { }
+}
+const running = () => S.timer && !S.timer.done && S.timer.pausedLeft == null;
+async function syncLock() {
+  if (running() && document.visibilityState === 'visible') {
+    if (lock || !navigator.wakeLock) { lockFailed = !lock; return; }
+    try {
+      const l = await navigator.wakeLock.request('screen'); lock = l; lockFailed = false;
+      l.addEventListener('release', () => { if (lock === l) lock = null; });
+      if (!running()) syncLock();
+    } catch { lockFailed = true; }
+    renderTimer();
+  } else if (lock) { const l = lock; lock = null; l.release().catch(() => {}); }
+}
+function begin(habit, phase) {
+  unlockAudio();
+  const durMs = S.settings[phase] * 6e4, now = Date.now();
+  S.timer = { id: uid(), habit, phase, startedAt: now, durMs, endsAt: now + durMs, pausedLeft: null, done: false };
+  ui.timerOpen = true; commit(); syncLock();
+}
+function logTimer(secs) {
+  const t = S.timer; if (S.sessions.some(s => s.id === t.id)) return;
+  const was = L.level(total(idx().all)).level;
+  S.sessions.push({ id: t.id, habit: t.habit, day: L.dayKey(t.startedAt), secs, at: t.startedAt, src: 'timer' }); ix = null;
+  const lv = L.level(total(idx().all)).level; if (lv > was) { t.level = lv; }
+}
+function tick() {
+  if (running() && Date.now() >= S.timer.endsAt) {
+    if (S.timer.phase === 'focus') logTimer(Math.round(S.timer.durMs / 1000));
+    S.timer.done = true; ui.timerOpen = true; chime(); commit(); syncLock();
+  } else if (S.timer) renderTimer();
+}
+function renderTimer() {
+  const t = S.timer, h = t && habitOf(t.habit), mini = $('#mini');
+  timerEl.hidden = !(h && ui.timerOpen); mini.hidden = !h || ui.timerOpen;
+  document.body.style.overflow = timerEl.hidden ? '' : 'hidden';
+  if (!h) { drawn = ''; return; }
+  const left = t.done ? 0 : t.pausedLeft ?? Math.max(0, t.endsAt - Date.now()), focus = t.phase === 'focus', paused = t.pausedLeft != null;
+  if (!mini.hidden) mini.innerHTML = `<span>${esc(h.name)}, ${t.done ? 'finished' : paused ? 'paused' : focus ? 'focus' : 'break'}</span><b>${clock(left)}</b>`;
+  const key = [t.id, t.done, paused, lockFailed, t.level].join();
+  if (key !== drawn) {
+    drawn = key;
+    const n = S.sessions.filter(s => s.src === 'timer' && s.day === today() && s.habit === h.id).length, d = idx().by[h.id].get(today()) || 0;
+    timerEl.style.setProperty('--c', `var(--c${h.color})`);
+    timerEl.innerHTML = `<div><h2>${esc(h.name)}</h2><p class="note">${t.done ? focus ? `${dur(t.durMs / 1000)} logged, ${dur(d)} today` : 'Break is over' : focus ? `Focus session ${n + 1} today` : 'Take a break'}</p></div>
+    <div class="ring"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94"/><circle class="arc" cx="100" cy="100" r="94" pathLength="100" stroke-dasharray="100"/></svg><div><b id="left"></b>${t.done || paused ? `<span class="note">${t.done ? 'Done' : 'Paused'}</span>` : ''}</div></div>
+    <p class="note">${t.level ? `You reached level ${t.level}` : t.done || paused ? '' : lockFailed ? 'Your phone may lock by itself. The time still counts.' : 'Screen stays on while this is open'}</p>
+    <div class="btns">${t.done
+      ? focus ? `<button class="btn main" data-act="phase" data-v="break">Take a ${S.settings.break} min break</button><button class="btn" data-act="phase" data-v="focus">Focus again</button><button class="btn" data-act="clear-timer">Done for now</button>`
+        : `<button class="btn main" data-act="phase" data-v="focus">Start ${S.settings.focus} min focus</button><button class="btn" data-act="clear-timer">Done for now</button>`
+      : `<button class="btn main" data-act="pause">${paused ? 'Resume' : 'Pause'}</button><button class="btn" data-act="${focus ? 'stop' : 'clear-timer'}">${focus ? 'End early' : 'Skip break'}</button><button class="btn" data-act="hide-timer">Back to habits</button>`}</div>`;
+  }
+  const el = $('#left'); if (el) { el.textContent = clock(left); timerEl.querySelector('.arc').style.strokeDashoffset = 100 - left / t.durMs * 100; }
+}
+
+/* ---------- sheets ---------- */
+function openSheet(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); }
+const closeSheet = () => sheet.close();
+sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
+function ask(title, body, buttons) {
+  openSheet(`<h2>${esc(title)}</h2><p class="note" style="margin-top:8px">${esc(body)}</p><div class="btns">${buttons.map((b, i) => `<button class="btn ${b[2] || ''}" data-i="${i}">${esc(b[0])}</button>`).join('')}</div>`);
+  sheet.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { closeSheet(); buttons[b.dataset.i][1]?.(); });
+}
+function habitSheet(h) {
+  const used = S.habits.filter(x => !x.archived).map(x => x.color), free = [...Array(L.COLORS).keys()].find(c => !used.includes(c)) ?? S.habits.length % L.COLORS;
+  openSheet(`<form id="habit-form" data-id="${h?.id || ''}"><h2${h ? ' tabindex="-1" autofocus' : ''}>${h ? 'Edit habit' : 'New habit'}</h2>
+  <label class="stack">Name<input id="h-name" required maxlength="60" autocomplete="off" value="${esc(h?.name || '')}"></label>
+  <label class="stack">Daily goal in minutes<input id="h-goal" type="number" inputmode="numeric" min="1" max="1440" required value="${h ? L.goalOn(h, today()) : 25}"></label>
+  <div class="quick">${[10, 25, 50, 60, 90].map(m => `<button type="button" data-act="quick" data-for="h-goal" data-v="${m}">${m}</button>`).join('')}</div>
+  <label class="stack">Color</label><div class="sw">${[...Array(L.COLORS).keys()].map(c => `<label style="--c:var(--c${c})"><input type="radio" name="color" value="${c}" aria-label="${['Blue', 'Orange', 'Teal', 'Yellow', 'Pink', 'Green', 'Violet', 'Red'][c]}"${c === (h ? h.color : free) ? ' checked' : ''}></label>`).join('')}</div>
+  <div class="btns"><button class="btn main">${h ? 'Save' : 'Add habit'}</button>${h ? `${h.archived ? '' : `<button type="button" class="btn" data-act="move-up" data-v="${h.id}">Move up in list</button>`}<button type="button" class="btn" data-act="archive" data-v="${h.id}">${h.archived ? 'Bring back' : 'Archive and keep history'}</button><button type="button" class="btn danger" data-act="del-habit" data-v="${h.id}">Delete habit and history</button>` : ''}<button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
+  if (!h) $('#h-name').focus();
+}
+function logSheet(h) {
+  openSheet(`<form id="log-form" data-id="${h.id}"><h2>Add time to ${esc(h.name)}</h2>
+  <label class="stack">Minutes<input id="l-min" type="number" inputmode="numeric" min="1" max="1440" required value="25"></label><div class="quick">${[10, 15, 25, 45, 60].map(m => `<button type="button" data-act="quick" data-for="l-min" data-v="${m}">${m}</button>`).join('')}</div>
+  <label class="stack">Day<input id="l-day" type="date" required max="${today()}" value="${ui.cell && ui.cell <= today() ? ui.cell : today()}"></label>
+  <div class="btns"><button class="btn main">Add time</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`);
+}
+sheet.addEventListener('submit', e => {
+  e.preventDefault(); const f = e.target, h = habitOf(f.dataset.id);
+  if (f.id === 'habit-form') {
+    const name = $('#h-name').value.trim(), min = Math.round(+$('#h-goal').value), color = +f.elements.color.value;
+    if (!name) { $('#h-name').value = ''; $('#h-name').reportValidity(); return; }
+    if (h) { h.name = name; h.color = color; L.setGoal(h, min, today()); drawn = ''; }
+    else { S.habits.push({ id: uid(), name, color, goals: [{ from: '2000-01-01', min }], archived: false }); navigator.storage?.persist?.().catch(() => {}); }
+  } else {
+    S.sessions.push({ id: uid(), habit: h.id, day: $('#l-day').value, secs: Math.round(+$('#l-min').value) * 60, at: Date.now(), src: 'manual' });
+    toast('Time added');
+  }
+  closeSheet(); commit();
+});
+
+/* ---------- backup ---------- */
+async function exportBackup() {
+  const { timer, ...data } = S, text = JSON.stringify({ app: 'habits', exportedAt: new Date().toISOString(), ...data });
+  const name = `habits-backup-${today()}.json`, file = new File([text], name, { type: 'application/json' });
+  const ok = () => { S.lastBackup = Date.now(); commit(); toast('Backup exported'); };
+  if (window.PREVIEW) return ask('Backup works in the real app', 'This preview can’t save files. In the installed app, this opens the share sheet so you can save the backup to Files.', [['OK', null, 'main']]);
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return ok(); } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); ok();
+}
+$('#restore-file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return; let inc, when = '';
+  try { const raw = JSON.parse(await f.text()); inc = L.clean(raw); if (!isNaN(Date.parse(raw.exportedAt))) when = ` from ${dayName(L.dayKey(raw.exportedAt))}`; }
+  catch (err) { ask('Couldn’t restore', err instanceof SyntaxError ? 'This file is not a backup from this app.' : err.message, [['OK', null, 'main']]); return; }
+  finally { e.target.value = ''; }
+  const apply = async next => { await store.put('before-restore', S); S = next; await save(); syncLock(); go({ tab: 'today', habit: null }); toast('Backup restored'); };
+  const text = `The backup${when} has ${plural(inc.habits.length, 'habit')} and ${plural(inc.sessions.length, 'session')}. You have ${plural(S.habits.length, 'habit')} and ${plural(S.sessions.length, 'session')} here now. You can undo this in Settings.`;
+  ask('Restore this backup?', text, S.habits.length ? [['Replace what’s here', () => apply(inc), 'main'], ['Combine both', () => apply(L.merge(S, inc))], ['Cancel']] : [['Restore', () => apply(inc), 'main'], ['Cancel']]);
+});
+
+/* ---------- taps ---------- */
+const acts = {
+  tab: v => go({ tab: v, habit: null }), habit: v => go({ habit: v }), back: () => go({ habit: null }),
+  more: () => { ui.more = ui.keep = true; render(); },
+  unit: v => { ui.unit = v; ui.bar = null; ui.keep = true; render(); }, bar: v => { ui.bar = +v; ui.keep = true; render(); },
+  cell: (v, el) => { ui.cell = ui.cell === el.dataset.k ? null : el.dataset.k; ui.keep = true; render(); },
+  'edit-habit': v => habitSheet(habitOf(v)), log: v => logSheet(habitOf(v)), close: closeSheet,
+  quick: (v, el) => { $('#' + el.dataset.for).value = v; },
+  'move-up': v => { const i = S.habits.findIndex(h => h.id === v); let j = i - 1; while (j >= 0 && S.habits[j].archived) j--; if (j >= 0) S.habits.splice(j, 0, S.habits.splice(i, 1)[0]); closeSheet(); commit(); toast(j >= 0 ? 'Moved up' : 'Already at the top'); },
+  archive: v => { const h = habitOf(v); if (!h.archived && S.timer?.habit === v) { closeSheet(); return toast('End its timer first'); } h.archived = !h.archived; if (sheet.open) closeSheet(); if (h.archived) ui.habit = null; commit(); toast(h.archived ? 'Archived. Find it in Settings.' : 'Back on your list'); },
+  'del-habit': v => { const h = habitOf(v), n = S.sessions.filter(s => s.habit === v).length; ask(`Delete ${h.name}?`, `This removes the habit and its ${plural(n, 'session')} for good. Archive keeps them.`, [['Delete', () => { S.habits = S.habits.filter(x => x.id !== v); S.sessions = S.sessions.filter(s => s.habit !== v); if (S.timer?.habit === v) S.timer = null; syncLock(); commit(); }, 'danger'], ['Cancel']]); },
+  'del-session': v => { const i = S.sessions.findIndex(s => s.id === v), s = S.sessions[i]; S.sessions.splice(i, 1); ui.keep = true; commit(); toast('Session deleted', 'Undo', () => { if (habitOf(s.habit)) { S.sessions.push(s); commit(); } }); },
+  start: v => { const t = S.timer; if (t && !t.done) { ui.timerOpen = true; if (t.habit !== v) toast('End this session first'); return render(); } begin(v, 'focus'); },
+  phase: v => begin(S.timer.habit, v),
+  pause: () => { const t = S.timer, now = Date.now(); if (t.pausedLeft == null) t.pausedLeft = Math.max(1, t.endsAt - now); else { unlockAudio(); t.endsAt = now + t.pausedLeft; t.pausedLeft = null; } commit(); syncLock(); },
+  stop: () => { const t = S.timer, secs = Math.floor(L.elapsedMs(t, Date.now()) / 1000), end = () => { S.timer = null; syncLock(); commit(); };
+    ask('End this session?', secs < 60 ? 'Less than a minute has passed, so there is nothing to log yet.' : 'You can keep the time you’ve done so far.', [
+      ...(secs < 60 ? [] : [[`Log ${dur(secs)}`, () => { if (S.timer?.id === t.id && !S.timer.done) { logTimer(secs); end(); toast(`${dur(secs)} logged`); } }, 'main']]), ['Keep going'], [secs < 60 ? 'End session' : 'End without logging', () => { if (S.timer?.id === t.id && !S.timer.done) end(); }, 'danger']]); },
+  'clear-timer': () => { S.timer = null; syncLock(); commit(); },
+  'hide-timer': () => { ui.timerOpen = false; render(); }, 'open-timer': () => { ui.timerOpen = true; renderTimer(); },
+  export: exportBackup, restore: () => $('#restore-file').click(),
+  'undo-restore': async () => { const old = await store.get('before-restore'); if (!old) return; await store.put('before-restore', S); S = old; await save(); syncLock(); go({ tab: 'today', habit: null }); toast('Restore undone'); },
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) acts[b.dataset.act](b.dataset.v, b); });
+document.addEventListener('change', e => {
+  const { id, value, checked } = e.target;
+  if (id === 'range') { ui.range = value; ui.cell = null; render(); }
+  if (id === 'set-focus' || id === 'set-break') { const k = id.slice(4), n = Math.round(+value), max = k === 'focus' ? 180 : 60; if (n >= 1 && n <= max) S.settings[k] = n; else toast(`Pick 1 to ${max} minutes`); e.target.value = S.settings[k]; drawn = ''; save(); }
+  if (id === 'set-sound') { S.settings.sound = checked; save(); }
+});
+
+/* ---------- start ---------- */
+let lastDay = today();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tick(); syncLock(); if (lastDay !== today()) { lastDay = today(); if (!sheet.open) render(); } } });
+(async () => {
+  let failed = false;
+  try { S = await store.get('state') || (window.PREVIEW ? window.PREVIEW() : S); }
+  catch { failed = true; if (window.PREVIEW) S = window.PREVIEW(); }
+  ui.timerOpen = !!S.timer; render(); tick(); syncLock();
+  if (failed && !window.PREVIEW) toast('This browser is blocking storage, so nothing will be saved. Private browsing can cause this.');
+  setInterval(tick, 250);
+  if ('serviceWorker' in navigator && !window.PREVIEW) try {
+    const had = !!navigator.serviceWorker.controller, r = await navigator.serviceWorker.register('sw.js');
+    const offer = w => toast('A new version is ready.', 'Update', () => w.postMessage('update'));
+    if (r.waiting && had) offer(r.waiting);
+    r.addEventListener('updatefound', () => { const w = r.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); });
+  } catch { }
+})();

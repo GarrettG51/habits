@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Habits</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Habit tracker with a focus timer, heatmaps and trends. Works offline.">
+<meta name="theme-color" content="#c8321f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Habits">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="statusbar"></div>
+<main id="view"></main>
+<button id="mini" data-act="open-timer" hidden></button>
+<nav id="tabs">
+  <button data-act="tab" data-v="today">Today</button>
+  <button data-act="tab" data-v="trends">Trends</button>
+  <button data-act="tab" data-v="settings">Settings</button>
+</nav>
+<section id="timer" role="dialog" aria-label="Focus timer" hidden></section>
+<dialog id="sheet"></dialog>
+<input id="restore-file" type="file" accept=".json,application/json" hidden>
+<div id="toast" role="status"></div>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
