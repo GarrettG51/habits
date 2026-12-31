@@ -109,10 +109,15 @@ async function themes() {
         const lum = c => c.map(x => (x /= 255) <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4).reduce((s, x, i) => s + x * [.2126, .7152, .0722][i], 0);
         const night = document.querySelector('#timer'), out = [], need = (a, c, min, host = document.body) => { const [x, y] = [lum(rgb(a, host)), lum(rgb(c, host))].sort((m, n) => n - m), r = (x + .05) / (y + .05); if (r < min) out.push(`${a} on ${c} ${r.toFixed(2)} < ${min}`); };
         for (const g of ['bg', 'card']) { need('ink', g, 7); need('dim', g, 4.5); need('danger', g, 4.5); }
-        need('#ffffff', 'field', 4.5); need('onfield', 'field', 4.5); need('onpress', 'press', 7); need('press', 'bg', 7); need('accent', 'bg', 3); need('empty', 'bg', 1.14);
+        need('#ffffff', 'field', 4.5); need('onfield', 'field', 4.5); need('onpress', 'press', 7); need('press', 'bg', 7); need('accent', 'bg', 3);
         need('nightink', 'night', 7, night); need('nightdim', 'night', 4.5, night); need('nightink', 'night2', 4.5, night);
-        const muted = document.documentElement.dataset.look !== 'classic';
-        for (let i = 0; i < 8; i++) { need('c' + i, 'night', 3, night); if (muted) need('c' + i, 'bg', 3); }
+                for (let i = 0; i < 8; i++) { need('c' + i, 'night', 3, night); need('c' + i, 'bg', 3); }
+        // Heatmap: every level must differ clearly from the one before it and from the page.
+        const key = document.createElement('div'); key.className = 'key'; key.innerHTML = [1, 2, 3, 4].map(n => `<i class="l${n}"></i>`).join(''); document.body.append(key);
+        const px = c => { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return lum([...cv.getImageData(0, 0, 1, 1).data]); }, ratio = (x, y) => (Math.max(x, y) + .05) / (Math.min(x, y) + .05), page = px(getComputedStyle(document.body).backgroundColor);
+        for (const c of ['accent', ...[...Array(8).keys()].map(i => 'c' + i)]) { key.style.setProperty('--c', `var(--${c})`); const l = [page, ...[...key.children].map(e => px(getComputedStyle(e).backgroundColor))];
+          for (let n = 1; n < 5; n++) if (ratio(l[n], l[n - 1]) < (n === 1 ? 1.5 : 1.3)) out.push(`heatmap ${c} level ${n} only ${ratio(l[n], l[n - 1]).toFixed(2)} from the one before`); }
+        key.remove();
         probe.remove(); return out;
       })).map(x => `${look} ${scheme}: ${x}`));
       if (scheme === 'light') { await q.locator('[data-act=tab][data-v=today]').click(); await q.screenshot({ path: `${out}/look-${look}.png` }); await q.locator('[data-act=habit]').first().click(); await q.screenshot({ path: `${out}/look-${look}-habit.png` }); }
