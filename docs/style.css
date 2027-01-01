@@ -14,7 +14,7 @@
 [data-look=sage]{--hue:145;--bg:#e3e8da;--card:#cfd9c4;--ink:#1f2a1b;--dim:#4d5b46;--line:#c3cfb7;--empty:#c6d1ba;--field:#2a3f2b;--onfield:#e1ecd8;--night:#141b13;--night2:#2b3829;--night3:#243022;--nightink:#eaf0e4;--nightdim:#a0ae98}
 [data-look=lake]{--hue:228;--bg:#d9e3e6;--card:#c7d5d9;--ink:#13262d;--dim:#465b63;--line:#bccbd0;--empty:#bfced3;--field:#1b3d4a;--onfield:#d9eaf0;--night:#0f1a1e;--night2:#24373e;--night3:#1e2e34;--nightink:#e6eff2;--nightdim:#98abb2}
 [data-look=forest]:not([data-look=classic]){--hue:145;color-scheme:dark;--bg:#1b211c;--card:#272f28;--ink:#ebe6d6;--dim:#a8ad9c;--line:#363f36;--empty:#313a32;--field:#2e4630;--accent:#86a878;--onfield:#dfe9d3;--night:#121713;--night2:#2b352c;--night3:#262f27;--nightink:#ebe6d6;--nightdim:#a0a694}
-:root{--h0:250;--h1:48;--h2:178;--h3:82;--h4:355;--h5:135;--h6:300;--h7:25;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
+:root{--h0:250;--h1:48;--h2:166;--h3:82;--h4:355;--h5:135;--h6:300;--h7:25;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -89,18 +89,15 @@ section.block{padding-top:26px}
 .heat{overflow-x:auto;scrollbar-width:none;margin:10px -18px 0;padding:0 18px}
 .heat svg{display:block}.heat text{font-size:13px;fill:var(--onfield)}
 .under{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px}.under .read{margin:0;color:#fff}
-.under select{flex:none;min-height:40px;background:transparent;color:var(--field);border-color:color-mix(in oklab,var(--field) 45%,var(--paper));font-size:16px}
+.under select{flex:none;min-height:40px;background:transparent;border-color:color-mix(in oklab,#fff 40%,var(--field));font-size:16px}
 /* Empty days are outlines, days off are dots, and activity is always a solid fill, so they differ by shape as well as shade. */
-.cal{--paper:color-mix(in oklab,var(--onfield) 45%,#fff);color-scheme:light;margin-top:12px;padding:12px 14px;border-radius:18px;background:var(--paper);color:var(--field)}
-[data-look=forest] .cal{--paper:var(--onfield)}
-.cal .heat{margin:0 -14px;padding:0 14px}.cal .heat text{fill:var(--field)}header .cal .key,.cal .read{color:var(--field)}
-.heat rect{fill:transparent;stroke:color-mix(in oklab,var(--field) 38%,var(--paper))}.key i{box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--field) 38%,var(--paper))}
-/* Dull and light for a little, deep and vibrant for a full day. --h is the hue of the theme, or of the habit or project being shown. */
-.cal .l1{--l:oklch(.83 .055 var(--h))}.cal .l2{--l:oklch(.71 .11 var(--h))}.cal .l3{--l:oklch(.575 .15 var(--h))}.cal .l4{--l:oklch(.43 .17 var(--h))}
+.heat rect{fill:transparent;stroke:color-mix(in oklab,#fff 30%,var(--field))}.key i{box-shadow:inset 0 0 0 1px color-mix(in oklab,#fff 30%,var(--field))}
+/* Dull and light for a little, deep and vibrant for a full day, all brighter than the dark ground. --h is the hue of the theme, or of the habit or project being shown. */
+.cal .l1{--l:oklch(.88 .04 var(--h))}.cal .l2{--l:oklch(.79 .1 var(--h))}.cal .l3{--l:oklch(.71 .15 var(--h))}.cal .l4{--l:oklch(.6 .21 var(--h))}
 .cal :is(.l1,.l2,.l3,.l4){fill:var(--l);background:var(--l);stroke:none;box-shadow:none}
-.heat rect.off{fill:color-mix(in oklab,var(--field) 45%,var(--paper));stroke:none;transform-box:fill-box;transform-origin:center;transform:scale(.24)}
-.key i.off{background:color-mix(in oklab,var(--field) 45%,var(--paper));box-shadow:none;transform:scale(.4)}
-.cal .heat rect.sel{stroke:var(--field);stroke-width:3;paint-order:stroke}.cal .heat rect.off.sel{stroke-width:9}
+.heat rect.off{fill:color-mix(in oklab,#fff 55%,var(--field));stroke:none;transform-box:fill-box;transform-origin:center;transform:scale(.24)}
+.key i.off{background:color-mix(in oklab,#fff 55%,var(--field));box-shadow:none;transform:scale(.4)}
+.cal .heat rect.sel{stroke:#fff;stroke-width:3;paint-order:stroke}.cal .heat rect.off.sel{stroke-width:9}
 .key{display:flex;align-items:center;gap:4px;font-size:13px;margin-top:8px;flex-wrap:wrap}
 .key i{width:12px;height:12px;border-radius:3px}
 .key span{margin-right:8px}

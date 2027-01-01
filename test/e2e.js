@@ -115,10 +115,12 @@ async function themes() {
                 for (let i = 0; i < 8; i++) { need('c' + i, 'night', 3, night); need('c' + i, 'bg', 3); }
         // Heatmap: every level must differ clearly from the one before it and from the page.
         const key = document.createElement('div'); key.innerHTML = [1, 2, 3, 4].map(n => `<i class="l${n}"></i>`).join(''); let top = document.createElement('div'); top.className = 'cal'; document.querySelector('header.field').append(top); top.append(key); need('onfield', 'field', 7);
-        const px = c => { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return lum([...cv.getImageData(0, 0, 1, 1).data]); }, ratio = (x, y) => (Math.max(x, y) + .05) / (Math.min(x, y) + .05), page = px(getComputedStyle(top).backgroundColor);
-        for (const c of ['hue', ...[...Array(8).keys()].map(i => 'h' + i)]) { key.style.setProperty('--h', `var(--${c})`); const l = [page, ...[...key.children].map(e => px(getComputedStyle(e).backgroundColor))];
-          for (let n = 1; n < 5; n++) if (ratio(l[n], l[n - 1]) < [0, 1.3, 1.4, 1.4, 1.4][n] || l[n] >= l[n - 1]) out.push(`heatmap ${c} level ${n} only ${ratio(l[n], l[n - 1]).toFixed(2)} from the one before`); }
-        for (const c of ['hue', 'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7']) { key.style.setProperty('--h', `var(--${c})`); const [a, , f] = [...key.children].map(e => px(getComputedStyle(e).backgroundColor)); if (ratio(a, f) < 3.5) out.push(`heatmap ${c}: a light day is only ${ratio(a, f).toFixed(2)} from a full one`); }
+        const px = c => { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return [...cv.getImageData(0, 0, 1, 1).data].slice(0, 3); }, page = px(getComputedStyle(document.querySelector('header.field')).backgroundColor);
+        const lab = c => { const [r, g, b] = c.map(x => (x /= 255) <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4), [l, m, s] = [.4122 * r + .5363 * g + .0815 * b, .2119 * r + .6807 * g + .1074 * b, .0883 * r + .2817 * g + .63 * b].map(Math.cbrt); return [.2105 * l + .7936 * m - .0041 * s, 1.978 * l - 2.4286 * m + .4506 * s, .0259 * l + .7828 * m - .8087 * s]; };
+        const gap = (x, y) => { const q = lab(y); return 100 * Math.hypot(...lab(x).map((v, i) => v - q[i])); };
+        for (const c of ['hue', 'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7']) { key.style.setProperty('--h', `var(--${c})`); const l = [...key.children].map(e => px(getComputedStyle(e).backgroundColor)), min = (what, got, n) => { if (!(got >= n)) out.push(`heatmap ${c}: ${what} ${got.toFixed(1)} < ${n}`); };
+          for (let n = 1; n < 4; n++) min(`level ${n + 1} from ${n}`, gap(l[n], l[n - 1]), 7);
+          min('full from light', gap(l[3], l[0]), 26); min('full from the background', gap(l[3], page), 20); min('full against the background, contrast', (lum(l[3]) + .05) / (lum(page) + .05), 2.2); }
         top.remove();
         probe.remove(); return out;
       })).map(x => `${look} ${scheme}: ${x}`));
