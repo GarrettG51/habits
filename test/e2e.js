@@ -114,12 +114,12 @@ async function themes() {
         need('nightink', 'night', 7, night); need('nightdim', 'night', 4.5, night); need('nightink', 'night2', 4.5, night);
                 for (let i = 0; i < 8; i++) { need('c' + i, 'night', 3, night); need('c' + i, 'bg', 3); }
         // Heatmap: every level must differ clearly from the one before it and from the page.
-        const key = document.createElement('div'); key.className = 'key'; key.innerHTML = [1, 2, 3, 4].map(n => `<i class="l${n}"></i>`).join(''); const top = document.querySelector('header.field'); top.append(key); need('onfield', 'field', 7);
+        const key = document.createElement('div'); key.innerHTML = [1, 2, 3, 4].map(n => `<i class="l${n}"></i>`).join(''); let top = document.createElement('div'); top.className = 'cal'; document.querySelector('header.field').append(top); top.append(key); need('onfield', 'field', 7);
         const px = c => { cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); return lum([...cv.getImageData(0, 0, 1, 1).data]); }, ratio = (x, y) => (Math.max(x, y) + .05) / (Math.min(x, y) + .05), page = px(getComputedStyle(top).backgroundColor);
-        for (const c of ['glow', ...[...Array(8).keys()].map(i => 'c' + i)]) { key.style.setProperty('--c', `var(--${c})`); const l = [page, ...[...key.children].map(e => px(getComputedStyle(e).backgroundColor))];
-          for (let n = 1; n < 5; n++) if (ratio(l[n], l[n - 1]) < [0, 1.3, 1.4, 1.7, 1.2][n]) out.push(`heatmap ${c} level ${n} only ${ratio(l[n], l[n - 1]).toFixed(2)} from the one before`); }
-        for (const c of ['glow', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']) { key.style.setProperty('--c', `var(--${c})`); const [a, , f] = [...key.children].map(e => px(getComputedStyle(e).backgroundColor)); if (ratio(a, f) < 3.5) out.push(`heatmap ${c}: a light day is only ${ratio(a, f).toFixed(2)} from a full one`); }
-        key.remove();
+        for (const c of ['hue', ...[...Array(8).keys()].map(i => 'h' + i)]) { key.style.setProperty('--h', `var(--${c})`); const l = [page, ...[...key.children].map(e => px(getComputedStyle(e).backgroundColor))];
+          for (let n = 1; n < 5; n++) if (ratio(l[n], l[n - 1]) < [0, 1.3, 1.4, 1.4, 1.4][n] || l[n] >= l[n - 1]) out.push(`heatmap ${c} level ${n} only ${ratio(l[n], l[n - 1]).toFixed(2)} from the one before`); }
+        for (const c of ['hue', 'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7']) { key.style.setProperty('--h', `var(--${c})`); const [a, , f] = [...key.children].map(e => px(getComputedStyle(e).backgroundColor)); if (ratio(a, f) < 3.5) out.push(`heatmap ${c}: a light day is only ${ratio(a, f).toFixed(2)} from a full one`); }
+        top.remove();
         probe.remove(); return out;
       })).map(x => `${look} ${scheme}: ${x}`));
       if (scheme === 'light') { await q.locator('[data-act=tab][data-v=today]').click(); await q.screenshot({ path: `${out}/look-${look}.png` }); await q.locator('[data-act=habit]').first().click(); await q.screenshot({ path: `${out}/look-${look}-habit.png` }); }

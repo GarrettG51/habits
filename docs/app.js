@@ -94,7 +94,7 @@ function heatmap(days, h, other) { // h: a habit; other: { } projects, { count }
       if (col * 24 - lastX > 36) { months += `<text x="${col * 24}" y="12">${fmt(k, { month: 'short' })}</text>`; lastX = col * 24; }
     }
     const s = days.get(k) || 0, off = h && !s && L.isOff(h, track(h), k);
-    r += `<rect data-act="cell" data-k="${k}" class="l${other ? other.share ? shareLevel(dayShare(k)) : other.count ? Math.min(s, 4) : minLevel(s) : !h ? allLevel(k) : isCheck(h) ? s * 3 : Math.max(L.heatLevel(s, L.goalOn(h, k)), idx().done[h.id].has(k) ? 3 : 0)}${off ? ' off' : ''}${ui.cell === k ? ' sel' : ''}" x="${col * 24 + 1}" y="${20 + i % 7 * 24}" width="20" height="20" rx="5"/>`;
+    r += `<rect data-act="cell" data-k="${k}" class="l${other ? other.share ? shareLevel(dayShare(k)) : other.count ? Math.min(s, 4) : minLevel(s) : !h ? allLevel(k) : isCheck(h) ? s * 4 : Math.max(L.heatLevel(s, L.goalOn(h, k)), idx().done[h.id].has(k) ? 3 : 0)}${off ? ' off' : ''}${ui.cell === k ? ' sel' : ''}" x="${col * 24 + 1}" y="${20 + i % 7 * 24}" width="20" height="20" rx="5"/>`;
   }
   const years = new Set([t.slice(0, 4)]); for (const m of h || other && !other.share ? [days] : [days, idx().checks]) for (const k of m.keys()) years.add(k.slice(0, 4));
   let inRange = 0, active = 0; for (const [k, v] of days) if (k >= from && k <= to) { inRange += v; active++; }
@@ -104,14 +104,14 @@ function heatmap(days, h, other) { // h: a habit; other: { } projects, { count }
   };
   const c = ui.cell, s = c && (days.get(c) || 0);
   const n = c && !h && !other && idx().checks.get(c), read = other?.share ? shareRead() : other?.count ? c ? `${dayName(c)}: ${s ? plural(s, 'task') + ' done' : 'none done'}` : `${plural(inRange, 'task')} done in this period` : h && isCheck(h) ? c ? `${dayName(c)}: ${s ? 'done' : L.isOff(h, track(h), c) ? 'day off' : 'not done'}` : `Done on ${plural(active, 'day')}` : c ? `${dayName(c)}: ${!s && n ? '' : s ? dur(s) : 'nothing logged'}${h ? L.isOff(h, track(h), c) ? ', day off' : `, goal ${dur(L.goalOn(h, c) * 60)}` : ''}${n ? `${s ? ', ' : ''}${plural(n, 'check-off')}` : ''}` : `${dur(inRange)} over ${plural(active, 'day')}`;
-  const key = other?.share ? ['A little', 'Half', 'Most', 'Full day'].map((n, i) => `<i class="l${i + 1}"></i><span>${n}</span>`).join('') : other?.count ? ['1 task', '2', '3', '4 or more'].map((n, i) => `<i class="l${i + 1}"></i><span>${n}</span>`).join('') : h && isCheck(h) ? '<i></i><span>Not done</span><i class="l3"></i><span>Done</span>' : h ? '<i class="l1"></i><i class="l2"></i><span>Under goal</span><i class="l3"></i><span>Goal met</span><i class="l4"></i><span>Double</span>' : '<i class="l1"></i><span>Under 30m</span><i class="l2"></i><span>30m</span><i class="l3"></i><span>1h</span><i class="l4"></i><span>2h or more</span>';
-  return `<div class="heat" id="heatscroll" tabindex="0" aria-label="Daily heatmap, ${esc(read)}"><svg width="${(col + 1) * 24}" height="188">${months}${r}</svg></div>
+  const key = other?.share ? ['A little', 'Half', 'Most', 'Full day'].map((n, i) => `<i class="l${i + 1}"></i><span>${n}</span>`).join('') : other?.count ? ['1 task', '2', '3', '4 or more'].map((n, i) => `<i class="l${i + 1}"></i><span>${n}</span>`).join('') : h && isCheck(h) ? '<i></i><span>Not done</span><i class="l4"></i><span>Done</span>' : h ? '<i class="l1"></i><i class="l2"></i><span>Under goal</span><i class="l3"></i><span>Goal met</span><i class="l4"></i><span>Double</span>' : '<i class="l1"></i><span>Under 30m</span><i class="l2"></i><span>30m</span><i class="l3"></i><span>1h</span><i class="l4"></i><span>2h or more</span>';
+  return `<div class="cal"><div class="heat" id="heatscroll" tabindex="0" aria-label="Daily heatmap, ${esc(read)}"><svg width="${(col + 1) * 24}" height="188">${months}${r}</svg></div>
   <div class="under"><p class="read" id="read">${read}</p><select id="range" aria-label="Heatmap period"><option value="last">Last 12 months</option>${[...years].sort().reverse().map(v => `<option${v === y ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
-  <div class="key">${key}${h && h.plans.some(p => p.rep !== 'daily') ? '<i class="off"></i><span>Day off</span>' : ''}</div>`;
+  <div class="key">${key}${h && h.plans.some(p => p.rep !== 'daily') ? '<i class="off"></i><span>Day off</span>' : ''}</div></div>`;
 }
 // The top of every tab: title, heatmap, three figures, and chips that switch what the heatmap shows.
 function panel({ title, button = '', sub = [], heat = '', stats = [], chips = [], color }) {
-  return `<header class="field" style="--c:var(--${color == null ? 'glow' : 'c' + color})"><div class="wrap"><div class="row">${button}<h1>${title}</h1></div>${sub.filter(Boolean).map(x => `<p>${x}</p>`).join('')}${heat}
+  return `<header class="field" style="--h:var(--h${color ?? 'ue'})"><div class="wrap"><div class="row">${button}<h1>${title}</h1></div>${sub.filter(Boolean).map(x => `<p>${x}</p>`).join('')}${heat}
   ${stats.length ? `<div class="tiles">${stats.map(x => tile(...x)).join('')}</div>` : ''}
   ${chips.length ? `<div class="chips" tabindex="0" role="group" aria-label="Show">${chips.map(([act, v, name, on]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${!!on}">${esc(name)}</button>`).join('')}</div>` : ''}</div></header>`;
 }
